@@ -11,8 +11,8 @@
 #   保管先: BACKUP_DIR/files (デフォルト: ../app/backup/files)
 #   古い世代は FILES_BACKUP_KEEP_DAYS (デフォルト 14 日) で自動削除
 #
-#   既定の対象は WordPress の uploads だけ。docker-compose.demo.yml などで
-#   追加したアプリのアップロード先も取るときは、platform/backup-files.targets
+#   既定の対象は WordPress の uploads だけ。git 管理外の compose で重ねた
+#   サービスのアップロード先なども取るときは、platform/backup-files.targets
 #   (git 管理外) に 1 行 1 対象で書く。書き方は 2 通り:
 #     名前:path:<絶対パス>      … bind マウント / 通常のディレクトリ
 #     名前:volume:<短い名前>    … docker の名前付きボリューム

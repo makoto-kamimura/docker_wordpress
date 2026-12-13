@@ -62,7 +62,7 @@ n8n は「AI からの呼び出しを受けてスクリプトを実行する」�
 
 | 項目 | 既定の条件 | 変え方 |
 |---|---|---|
-| バックアップ | 最新が 48 時間より古い / 1 つも無い (WordPress DB・ファイル・デモ DB を別々に判定。デモ DB は置き場所がある時だけ) | `BACKUP_WARN_HOURS` |
+| バックアップ | 最新が 48 時間より古い / 1 つも無い (WordPress DB・ファイル・追加の DB を別々に判定。追加の DB は `EXTRA_DB_BACKUP_DIR` を指定した時だけ) | `BACKUP_WARN_HOURS`・`EXTRA_DB_BACKUP_DIR` |
 | 証明書 | 残り 14 日以下 / 失効済みがある | `CERT_WARN_DAYS` |
 | ディスク | 使用率 85% 以上 | `DISK_WARN_PCT` |
 | WAF | 24 時間の遮断が 1500 件以上 | `WAF_WARN_BLOCKED` |
@@ -323,7 +323,7 @@ n8n コンテナは JST です。集計開始時刻をローカル時刻で作�
 | | |
 |---|---|
 | コミットする | 運用系の `workflows/*.json`（`ops-tools-mcp` / `ops-digest-mail` / `waf-threshold-alert`）、この README、`../scripts/*.sh`、`docker-compose.yml` の定義 |
-| コミットしない | `.env`（暗号化キー・SMTP・宛先）、Bearer トークン、n8n のデータ（`n8n_data` ボリューム内の認証情報 DB と暗号鍵）、このサーバー固有のワークフロー（個人ブログの自動投稿など。`.gitignore` に列挙し、環境変数は `docker-compose.demo.yml` 側で渡す） |
+| コミットしない | `.env`（暗号化キー・SMTP・宛先）、Bearer トークン、n8n のデータ（`n8n_data` ボリューム内の認証情報 DB と暗号鍵）、このサーバー固有のワークフロー（個人ブログの自動投稿など。`.gitignore` に列挙し、環境変数は `.env` の `COMPOSE_FILE` で重ねる git 管理外の compose 側で渡す） |
 
 ワークフローの JSON には認証情報を含めていません（認証情報の ID は環境ごとに違うため）。
 n8n のデータは名前付きボリュームに置いているため、リポジトリ配下には出てきません。

@@ -99,7 +99,7 @@ flowchart LR
 | 比べる相手 | 足りないもの | 本スタックでの形 |
 |---|---|---|
 | compose のサンプル | WAF、ネットワーク分離、シークレット管理、証明書更新、バックアップ、監視 | すべて同梱し、既定で有効にする（[第10章](#10-機能ごとの実装方針)） |
-| マネージド WordPress | 構成の自由度、同じ VM での別アプリ同居、コストの見通し | 1 VM・Docker Compose だけで完結し、追加アプリは overlay で載せる（[D7](#12-決定事項)） |
+| マネージド WordPress | 構成の自由度、コストの見通し | 1 VM・Docker Compose だけで完結する。サーバー固有の追加は、本体を変えずに git 管理外の overlay で重ねる（[D7](#12-決定事項)） |
 
 ### 1.2 原則
 
@@ -111,7 +111,6 @@ flowchart LR
 |---|---|
 | 個人のポートフォリオ | 好みのテーマを置いて、制作物とブログを公開する |
 | 中規模のブログ | Redis のオブジェクトキャッシュと Cloudflare 前段で、1 VM のままアクセス増に耐える |
-| 制作物のデモを同じサーバーで公開 | `docker-compose.demo.yml` の overlay でサブドメインごとに別アプリを載せ、同じ WAF を通す |
 
 ## 2. 用語
 
@@ -121,7 +120,7 @@ flowchart LR
 | CRS | OWASP Core Rule Set。ModSecurity 用の汎用 WAF ルール集。リクエストごとに匿名スコアを加算し、しきい値を超えたら遮断する |
 | 除外ルール | CRS の誤検知を、パス・ヘッダ・ドメインを絞って外すルール。`nginx_data/modsec-rules/` に置く |
 | `backend_network` | DB と Redis を置く内部ネットワーク（`internal: true`）。外部にも Nginx にもつながらない |
-| overlay | `docker-compose.yml` に重ねて読む追加の compose ファイル。本スタックでは `docker-compose.demo.yml`（git 管理外）を使う |
+| overlay | `docker-compose.yml` に重ねて読む、git 管理外の追加の compose ファイル（例: `docker-compose.local.yml`）。`.env` の `COMPOSE_FILE` で指定する |
 | 運用ダイジェスト | `ops-digest.sh` の出力。WAF・fail2ban・証明書・バックアップ・ディスクを 1 通にまとめ、要対応を先頭に出す |
 | MCP | Model Context Protocol。AI アシスタントが外部のツールを呼ぶための仕組み。本スタックでは n8n が MCP サーバーになる |
 
@@ -273,8 +272,6 @@ flowchart TB
   n8n -. "scripts/*.sh を実行<br/>ログ・証明書・バックアップを読み取り専用で参照" .-> nginx
 ```
 
-`docker-compose.demo.yml`（overlay）を重ねると、Nginx が `proxy_network` にも参加し、サブドメインごとの追加アプリへ転送する。追加アプリの DB は、それぞれ専用の `internal` ネットワークに置く。
-
 ### 7.3 リポジトリ構成
 
 ```
@@ -282,7 +279,6 @@ docker_wordpress/
 ├── app/                                # 永続データ (DB / WordPress / ログ / バックアップ。テーマもここに置く)
 ├── platform/                           # 基盤定義
 │   ├── docker-compose.yml              # 10 サービス + profile
-│   ├── docker-compose.demo.yml.template  # overlay のひな形 (実体の .yml は git 管理外)
 │   ├── .env.example                    # シークレットのテンプレート (.env は git 管理外)
 │   ├── host-secrets.env.example        # SSH ポート・管理者 IP のテンプレート
 │   ├── nginx_conf/conf.d/              # nginx テンプレート (.template / .public / .local / cloudflare-realip)
@@ -320,7 +316,7 @@ docker_wordpress/
 | `--profile cli` | + `wpcli`（`run --rm` で都度起動） |
 | `--profile monitoring` | + `uptime-kuma` |
 | `--profile automation` | + `n8n` |
-| `-f docker-compose.yml -f docker-compose.demo.yml` | + overlay に書いた追加アプリ（`.env` の `COMPOSE_FILE` に書いておけば `-f` は省略できる） |
+| `.env` の `COMPOSE_FILE=docker-compose.yml:docker-compose.local.yml` | + overlay に書いたサービス（`deploy.sh` も `COMPOSE_FILE` に従う） |
 
 ### 7.5 環境変数
 
@@ -395,12 +391,10 @@ sudo ./scripts/setup-host.sh
 |---|---|---|
 | `frontend_network` | false | `nginx` / `wordpress` / `webalizer` / `uptime-kuma` / `n8n` |
 | `backend_network` | **true** | `db` / `redis` / `wordpress` / `phpmyadmin` / `wpcli` |
-| `proxy_network`（overlay） | false | `nginx` と追加アプリの公開用コンテナ |
 
 - `backend_network` は `internal: true` で、DB と Redis には外部からも Nginx からも直接届かない。
 - 両方のネットワークに属するのは `wordpress` だけである。
 - `certbot` はどのサービスとも通信せず、証明書と ACME の webroot を bind マウントで nginx と共有する。
-- overlay で追加するアプリは、必ず `proxy_network` に接続する。接続し忘れると、nginx が起動時に `host not found in upstream` で止まる。追加アプリの DB は `proxy_network` につながない。
 
 ## 9. ボリュームと bind マウント
 
@@ -433,7 +427,7 @@ n8n は `./scripts`・`nginx_logs`・`/var/log/fail2ban.log`・`./nginx_data/cer
 - CRS は `PARANOIA=1`、`ANOMALY_INBOUND=10` / `ANOMALY_OUTBOUND=5` で動かす。
 - 誤検知は、パス・メソッド・認証ヘッダで範囲を絞った `ctl:` ルールで外す（例: 認証付きの記事投稿 API）。ルールは `REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf` に書く。
 - 独自ルールの ID は **9500000 番台以降**を使う。CRS は `9001xxx`〜`9006xxx` をアプリ別の除外に予約しており、重複すると nginx が `Rule id: XXXXXX is duplicated` で起動しない。
-- 特定のドメインや追加アプリにだけ効く除外は、git 管理外の `*.local.conf` に置き、overlay から追加でマウントする。CRS は `rules/*.conf` を名前順に読むため、`REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.local.conf` は REQUEST-901 より前に読み込まれる。
+- このサーバーだけで要る除外は、git 管理外の `*.local.conf` に置き、overlay から追加でマウントする。CRS は `rules/*.conf` を名前順に読むため、`REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.local.conf` は REQUEST-901 より前に読み込まれる。
 - nginx でも `xmlrpc.php` / `wp-config.php` / `.htaccess` / `.git` / `.env` / `wp-content/uploads/*.php` を deny し、`/wp-json/wp/v2/users` は 401 にする（ユーザー列挙対策）。
 - どの `server_name` にも一致しないリクエスト（IP 直打ち・Host なし・Host 偽装）は、`default_server` で 444 を返して切る。443 は `ssl_reject_handshake on` で、SNI が不明な TLS ハンドシェイクそのものを拒否する（証明書を見せない）。
 
@@ -505,7 +499,7 @@ GitHub Actions の `deploy.yml` は `concurrency: deploy` で同時実行を防�
 
 ### 11.2 リソース
 
-RAM 数 GB の VM で他のアプリと同居できるよう、主要サービスに `mem_limit` を付ける（既定: WordPress 512m / DB 512m / Nginx 256m / Redis 320m / Uptime Kuma 384m / n8n 768m）。値は `.env` で変えられる。
+RAM 数 GB の小さな VM でも動くよう、主要サービスに `mem_limit` を付ける（既定: WordPress 512m / DB 512m / Nginx 256m / Redis 320m / Uptime Kuma 384m / n8n 768m）。値は `.env` で変えられる。
 
 ### 11.3 ログ
 
@@ -532,7 +526,7 @@ RAM 数 GB の VM で他のアプリと同居できるよう、主要サービ�
 | D4 | DB と Redis は `internal: true` のネットワークに置き、Nginx からも届かないようにする |
 | D5 | シークレットは `.env` に集め、`wp-config.php` へは `getenv()` で渡す。公開リポジトリに載せられないホスト固有の値は `host-secrets.env` に分ける |
 | D6 | WAF の誤検知は CRS 全体を緩めずに、パス・メソッド・認証ヘッダで範囲を絞った除外ルールで対処する。独自ルールの ID は 9500000 番台以降を使う |
-| D7 | 同じサーバーで動かす追加アプリ（制作物のデモなど）や、このサーバー固有の設定は、git 管理外の overlay（`docker-compose.demo.yml`）と `*.local.*` ファイルに置き、`docker-compose.yml` 本体は変えない。本リポジトリには WordPress スタック本体だけを入れる |
+| D7 | 本リポジトリには WordPress スタック本体だけを入れる。サーバー固有の追加（ほかのサービス・WAF の除外・バックアップの対象など）は、git 管理外の overlay（`.env` の `COMPOSE_FILE` で重ねる compose）と `*.local.*` ファイルに置き、`docker-compose.yml` 本体は変えない |
 | D8 | 運用の集計ロジックはシェルスクリプトに置き、n8n はその呼び出しと通知だけを担う |
 | D9 | 設計・運用手順・障害記録は `docs/` に種類ごとのフォルダで置くが、中身は git 管理外とし、フォルダの構成（`docs/README.md` と `.gitkeep`）だけを追跡する |
 | D10 | GitHub Actions のサードパーティ action はタグではなく SHA で固定する（タグの書き換えによるサプライチェーン攻撃への対策） |
@@ -555,7 +549,6 @@ RAM 数 GB の VM で他のアプリと同居できるよう、主要サービ�
 |---|---|
 | [platform/n8n/README.md](platform/n8n/README.md) | n8n（MCP ツール・運用ダイジェスト・WAF アラート）のセットアップと仕組み |
 | [docs/README.md](docs/README.md) | 設計・運用手順・障害記録の置き場所のルール（中身は git 管理外） |
-| [platform/docker-compose.demo.yml.template](platform/docker-compose.demo.yml.template) | overlay で追加アプリを載せるときのひな形 |
 
 ## Contributing
 

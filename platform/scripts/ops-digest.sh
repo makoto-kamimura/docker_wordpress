@@ -27,7 +27,8 @@ TOPN=5
 
 # 既定値。n8n コンテナからはマウント先が違うため環境変数で上書きする
 BACKUP_DIR="${BACKUP_DIR:-${SCRIPT_DIR}/../../app/backup}"
-DEMO_BACKUP_DIR="${DEMO_BACKUP_DIR:-${BACKUP_DIR}/demo}"
+# 追加の DB（git 管理外の compose で重ねたサービスの DB など）のバックアップの置き場所。空なら見ない
+EXTRA_DB_BACKUP_DIR="${EXTRA_DB_BACKUP_DIR:-}"
 FILES_BACKUP_DIR="${FILES_BACKUP_DIR:-${BACKUP_DIR}/files}"
 
 # 閾値
@@ -56,7 +57,7 @@ Usage: ops-digest.sh [options]
 
 入力の場所も環境変数で変えられる:
   WAF_LOG_FILE / ACCESS_LOG_FILE / F2B_LOG_FILE / CERT_DIR
-  BACKUP_DIR / DEMO_BACKUP_DIR / FILES_BACKUP_DIR
+  BACKUP_DIR / EXTRA_DB_BACKUP_DIR / FILES_BACKUP_DIR
 EOF
 }
 
@@ -179,11 +180,11 @@ backup_alert() {
 }
 
 wp_bk="$(backup_stat "$BACKUP_DIR" '*.sql.gz')"
-demo_bk="$(backup_stat "$DEMO_BACKUP_DIR" '*.sql.gz')"
+extra_bk="$(backup_stat "$EXTRA_DB_BACKUP_DIR" '*.sql.gz')"
 files_bk="$(backup_stat "$FILES_BACKUP_DIR" '*.tar.gz')"
 
 backup_alert "WordPress DB" "$wp_bk"    "$BACKUP_DIR"       1
-backup_alert "デモ DB"      "$demo_bk"  "$DEMO_BACKUP_DIR"  0
+backup_alert "追加の DB"    "$extra_bk" "$EXTRA_DB_BACKUP_DIR" 0
 backup_alert "ファイル"     "$files_bk" "$FILES_BACKUP_DIR" 0
 
 # ---- ディスク -------------------------------------------------------
@@ -286,7 +287,7 @@ if [ "$FORMAT" = json ]; then
   ],
   "backup": {
     "wordpress_db": $(backup_json "$BACKUP_DIR" "$wp_bk"),
-    "demo_db": $(backup_json "$DEMO_BACKUP_DIR" "$demo_bk"),
+    "extra_db": $(backup_json "$EXTRA_DB_BACKUP_DIR" "$extra_bk"),
     "files": $(backup_json "$FILES_BACKUP_DIR" "$files_bk")
   },
   "disk": { "path": "${DISK_PATH}", "filesystem": "${disk_fs}", "used_percent": ${disk_pct}, "avail_gb": ${disk_avail} },
@@ -384,9 +385,9 @@ backup_line() { # backup_line <ラベル(幅そろえ済み)> <stat行> <場所>
   fi
 }
 backup_line "WordPress DB" "$wp_bk"    "$BACKUP_DIR"
-# デモ DB (docker-compose.demo.yml でアプリを足した構成向け) は、置き場所がある時だけ出す
-if [ "$(col "$demo_bk" 1)" -ge 0 ]; then
-  backup_line "デモ DB     " "$demo_bk"  "$DEMO_BACKUP_DIR"
+# 追加の DB (EXTRA_DB_BACKUP_DIR) は、置き場所がある時だけ出す
+if [ "$(col "$extra_bk" 1)" -ge 0 ]; then
+  backup_line "追加の DB   " "$extra_bk" "$EXTRA_DB_BACKUP_DIR"
 fi
 backup_line "ファイル    " "$files_bk" "$FILES_BACKUP_DIR"
 echo

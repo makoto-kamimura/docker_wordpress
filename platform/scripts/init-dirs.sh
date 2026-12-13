@@ -71,4 +71,4 @@ done
 
 echo ""
 echo "セットアップ完了。次のステップ:"
-echo "  sudo docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d"
+echo "  sudo docker compose up -d"

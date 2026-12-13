@@ -25,13 +25,18 @@ if [[ -f "${PLATFORM_DIR}/.env" ]]; then
   load_env "${PLATFORM_DIR}/.env"
 fi
 
-REF="${REF:-origin/main}"
+REF="${REF:-origin/master}"
 HEALTH_URL="${HEALTH_URL:-https://${PUBLIC_DOMAIN:-localhost}/}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-60}"
 
-# デプロイ時とロールバック時で同じ構成を扱うため、compose の対象ファイルは一度だけ決める
-COMPOSE=(docker compose -f docker-compose.yml)
-[[ -f "${PLATFORM_DIR}/docker-compose.demo.yml" ]] && COMPOSE+=(-f docker-compose.demo.yml)
+# デプロイ時とロールバック時で同じ構成を扱うため、compose の対象ファイルは一度だけ決める。
+# .env の COMPOSE_FILE（例: docker-compose.yml:docker-compose.local.yml）で git 管理外の compose を重ねている
+# サーバーでは、それに従う（-f を渡すと COMPOSE_FILE は無視されるため、渡さない）
+if [[ -n "${COMPOSE_FILE:-}" ]]; then
+  COMPOSE=(docker compose)
+else
+  COMPOSE=(docker compose -f docker-compose.yml)
+fi
 
 PREV_SHA="$(git rev-parse HEAD)"
 
