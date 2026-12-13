@@ -58,7 +58,7 @@ services:
   # ホストにポートを露出させない (ports: は意図的に未指定)
   # -------------------------------------------------------------------
   wordpress:
-    image: wordpress:7.1.3-php8.3-apache
+    image: wordpress:7.1.5-php8.3-apache
     <<: *default-restart
     logging: *default-logging
     depends_on:
@@ -141,7 +141,7 @@ services:
   # WordPress 側は `Redis Object Cache` プラグインを有効化すること
   # -------------------------------------------------------------------
   redis:
-    image: redis:7.4.2-alpine
+    image: redis:7.4.12-alpine
     <<: *default-restart
     logging: *default-logging
     user: redis
@@ -185,7 +185,7 @@ services:
   # Nginx + OWASP ModSecurity CRS (リバースプロキシ / WAF)
   # -------------------------------------------------------------------
   nginx:
-    image: owasp/modsecurity-crs:nginx-alpine
+    image: owasp/modsecurity-crs:3.3-nginx-alpine-lts
     <<: *default-restart
     logging: *default-logging
     depends_on:

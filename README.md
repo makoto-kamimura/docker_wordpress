@@ -68,7 +68,7 @@ docker_wordpress は、**公開に必要な守りと運用を最初から揃え�
 | Reverse proxy + WAF | Nginx + OWASP ModSecurity CRS。WordPress 向けの誤検知除外を範囲を絞って同梱 |
 | DB | MariaDB 10.11 LTS（MySQL 5.7 EOL からの移行先） |
 | Object cache | Redis 7（`requirepass`、読み取り専用コンテナ） |
-| TLS | Let's Encrypt の自動更新 + 更新後の nginx 自動 reload、TLSv1.2/1.3、OCSP stapling、HSTS |
+| TLS | Let's Encrypt の自動更新 + 更新後の nginx 自動 reload、TLSv1.2/1.3、HSTS |
 | WP-CLI による自動構築 | 初回セットアップ・プラグイン・Salt・SMTP を 1 コマンドで |
 | バックアップ | WordPress DB と uploads を日次 cron で取得・世代管理 |
 | 監視 | Uptime Kuma（セルフホスト外形監視）、毎朝の運用ダイジェストと WAF の閾値アラートをメールで通知 |
@@ -220,7 +220,7 @@ n8n の設定は [platform/n8n/README.md](platform/n8n/README.md) を参照。
 | 1 | 本番化: MariaDB 移行、ModSecurity + CRS、ネットワーク二段分離、シークレットの `.env` 集約、wp-cli 自動構築 | 完了（2026-05） |
 | 2 | 運用の自動化: deploy.sh と自動ロールバック、CI（ShellCheck・Trivy）、fail2ban とホスト設定、証明書更新後の自動 reload、cron のリポジトリ管理 | 完了（2026-07〜09） |
 | 3 | 運用の見える化: 運用ダイジェスト、WAF 閾値アラート、MCP による照会、uploads のバックアップ | 完了（2026-09） |
-| 4 | 守りと復旧の強化: バックアップの外部保管、CSP の本適用、nginx ログのローテーション | 未着手（[未決事項](#13-未決事項)） |
+| 4 | 守りと復旧の強化: バックアップの外部保管、CSP の本適用（2026-11 に完了。[D11](#12-決定事項)）、nginx ログのローテーション | 一部完了（[未決事項](#13-未決事項)） |
 
 ---
 
@@ -435,10 +435,11 @@ n8n は `./scripts`・`nginx_logs`・`/var/log/fail2ban.log`・`./nginx_data/cer
 - 独自ルールの ID は **9500000 番台以降**を使う。CRS は `9001xxx`〜`9006xxx` をアプリ別の除外に予約しており、重複すると nginx が `Rule id: XXXXXX is duplicated` で起動しない。
 - 特定のドメインや追加アプリにだけ効く除外は、git 管理外の `*.local.conf` に置き、overlay から追加でマウントする。CRS は `rules/*.conf` を名前順に読むため、`REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.local.conf` は REQUEST-901 より前に読み込まれる。
 - nginx でも `xmlrpc.php` / `wp-config.php` / `.htaccess` / `.git` / `.env` / `wp-content/uploads/*.php` を deny し、`/wp-json/wp/v2/users` は 401 にする（ユーザー列挙対策）。
+- どの `server_name` にも一致しないリクエスト（IP 直打ち・Host なし・Host 偽装）は、`default_server` で 444 を返して切る。443 は `ssl_reject_handshake on` で、SNI が不明な TLS ハンドシェイクそのものを拒否する（証明書を見せない）。
 
 ### 10.2 TLS と証明書の更新
 
-- 80 は 443 へ 301 リダイレクトする（ACME チャレンジを除く）。TLSv1.2/1.3、Mozilla intermediate の暗号スイート、OCSP stapling、`session_tickets off`、HSTS。
+- 80 は 443 へ 301 リダイレクトする（ACME チャレンジを除く）。TLSv1.2/1.3、Mozilla intermediate の暗号スイート、`session_tickets off`、HSTS。OCSP stapling は、Let's Encrypt が OCSP を終了したため使わない。
 - `certbot` は 12 時間ごとに `renew` する。更新されたときだけ deploy hook が権限を直し、`.reload-needed` を置く。
 - cron（15 分ごと）の `reload-nginx-on-cert-renew.sh` がこの印を見て nginx を reload する。更新しても reload しないまま古い証明書を出し続ける事故を防ぐ。
 
@@ -499,7 +500,8 @@ GitHub Actions の `deploy.yml` は `concurrency: deploy` で同時実行を防�
 
 - db と wordpress（Apache）は実行時に複数の書き込み先が要るため、`read_only` は使わない。
 - シークレットは `platform/.env` と `platform/host-secrets.env` に集め、どちらも git 管理外にする。本リポジトリは公開のため、SSH ポートや実際の運用記録（`docs/` の中身）も追跡しない。
-- fail2ban は ModSecurity の遮断と wp-login の総当たりを BAN する。
+- 応答ヘッダー: HSTS・`X-Content-Type-Options`・`X-Frame-Options`・`Referrer-Policy`・`Permissions-Policy` を付け、公開ページは `Content-Security-Policy` を強制、`/wp-admin/` は Report-Only にする（[D11](#12-決定事項)）。`server_tokens off` で `Server` ヘッダーに版を出さない。
+- fail2ban は ModSecurity の遮断と wp-login の総当たりを BAN する。Docker が公開するポートへの通信は INPUT を通らないため、nginx 系の BAN は `DOCKER-USER` チェーン（コンテナ側の 8080 / 8443）に入れる。
 
 ### 11.2 リソース
 
@@ -534,13 +536,13 @@ RAM 数 GB の VM で他のアプリと同居できるよう、主要サービ�
 | D8 | 運用の集計ロジックはシェルスクリプトに置き、n8n はその呼び出しと通知だけを担う |
 | D9 | 設計・運用手順・障害記録は `docs/` に種類ごとのフォルダで置くが、中身は git 管理外とし、フォルダの構成（`docs/README.md` と `.gitkeep`）だけを追跡する |
 | D10 | GitHub Actions のサードパーティ action はタグではなく SHA で固定する（タグの書き換えによるサプライチェーン攻撃への対策） |
+| D11 | 公開ページには `Content-Security-Policy` を強制で付ける（2026-11-26。Report-Only から切り替え）。テーマと WordPress がインラインのスクリプトを使うので `'unsafe-inline'` は残し、Google Fonts を許可する。管理画面（`/wp-admin/`）はログインして確かめられないため、同じ方針を Report-Only で付ける。値はテンプレートの `map` で 1 か所に書く。あわせて `server_tokens off` で nginx のバージョンを出さない |
 
 ## 13. 未決事項
 
 | # | 論点 | 選択肢の例 |
 |---|---|---|
 | Q1 | バックアップの外部保管 | オブジェクトストレージへ定期転送する／別サーバーへ rsync する／同一ホストのみ（現状） |
-| Q2 | CSP の本適用 | 違反レポートを確認して `Content-Security-Policy` に昇格する／Report-Only のまま（現状） |
 | Q3 | nginx ログのローテーション | logrotate + `nginx -s reopen` を cron に入れる／ダイジェストの警告で手動対応（現状） |
 | Q4 | webalizer のイメージ | タグを固定できる別イメージに替える／GoAccess などに置き換える／`latest` のまま（現状） |
 | Q5 | プラグインの一括更新 | wp-cli の `plugin update --all` を週次 cron にする／WordPress の自動更新に任せる（現状） |

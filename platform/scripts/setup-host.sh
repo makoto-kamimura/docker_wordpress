@@ -89,6 +89,12 @@ cp -v "${FAIL2BAN_SRC}/filter.d/"*.conf /etc/fail2ban/filter.d/
 # デーモン設定（dbpurgeage 等）をコピー
 cp -v "${FAIL2BAN_SRC}/fail2ban.local" /etc/fail2ban/fail2ban.local
 
+# nginx 系 jail は DOCKER-USER チェーンに BAN を入れる。起動時に Docker より先に
+# BAN を復元すると、チェーンがまだ無く iptables が失敗するため、起動順を Docker の後にする。
+mkdir -p /etc/systemd/system/fail2ban.service.d
+printf '[Unit]\nAfter=docker.service\n' > /etc/systemd/system/fail2ban.service.d/after-docker.conf
+systemctl daemon-reload
+
 log "Reloading fail2ban..."
 systemctl enable fail2ban
 systemctl restart fail2ban

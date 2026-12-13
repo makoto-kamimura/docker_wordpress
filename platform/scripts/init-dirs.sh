@@ -38,6 +38,9 @@ echo "[2/3] nginx コンテナが書き込み/読み取りできるよう権限�
 # conf.d: ディレクトリと既存ファイルを再帰的に chown する。
 # root でファイルを作成・コピーした後にこのスクリプトを再実行すれば権限ズレが直る。
 chown -R "${NGINX_UID}:${NGINX_GID}" nginx_data/conf.d
+# 誰でも書き込める権限（777 / 666）にならないよう、ディレクトリは 755、ファイルは 644 にそろえる
+chmod 755 nginx_data/conf.d
+find nginx_data/conf.d -maxdepth 1 -type f -exec chmod 644 {} +
 
 # certs: Let's Encrypt の privkey.pem は 600 のため nginx ユーザー所有が必要
 # certbot が証明書を (再)発行した後や git pull 後も再実行すること
