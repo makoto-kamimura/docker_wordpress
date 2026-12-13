@@ -2,3 +2,7 @@
 !/.gitignore
 !/modsec-rules/
 !/modsec-rules/**
+# このサーバー固有の除外ルール (git 管理外の compose がマウントする)
+/modsec-rules/*.local.conf
+# 変更前の控え (*.bak.YYYYMMDD-理由) は追跡しない
+/modsec-rules/*.bak.*

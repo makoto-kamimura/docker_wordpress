@@ -33,10 +33,16 @@ bantime  = 168h
 # bantime を 1h から 24h に延長した理由:
 #   45.148.10.42 は 2026-07-25〜26 に 1h BAN → 解除の十数分後に再開、を 5 回繰り返した。
 #   スキャナは BAN 解除を待って再スキャンしてくるため、1h では素通りに近い。
+#
+# chain / port を DOCKER-USER / 8080,8443 にしている理由（nginx 系 jail 共通）:
+#   Docker が公開する 80/443 は nat で nginx コンテナへ DNAT され、INPUT ではなく
+#   FORWARD → DOCKER-USER を通る。INPUT に BAN を入れても nginx には届いてしまう
+#   （2026-09-29 に判明）。DOCKER-USER では DNAT 後のコンテナ側ポートで照合する。
 # ============================================================
 [nginx-modsecurity]
 enabled  = true
-port     = http,https
+port     = 8080,8443
+chain    = DOCKER-USER
 filter   = nginx-modsecurity
 logpath  = %(here)s/../log_data/nginx_logs/error.log
 maxretry = 15
@@ -53,7 +59,8 @@ bantime  = 24h
 # ============================================================
 [nginx-wp-login]
 enabled  = true
-port     = http,https
+port     = 8080,8443
+chain    = DOCKER-USER
 filter   = nginx-wp-login
 logpath  = %(here)s/../log_data/nginx_logs/access.log
 maxretry = 15
@@ -66,12 +73,14 @@ bantime  = 48h
 # logpath の /var/log/fail2ban.log は weekly ローテートのため findtime は 5d に留める。
 # ※ bantime を伸ばす場合は fail2ban.local の dbpurgeage も併せて伸ばすこと
 #   （dbpurgeage < bantime だと再起動時に BAN が失われる）
+# ホスト（SSH など）と Docker 公開ポートの両方を塞ぐため、INPUT と DOCKER-USER に入れる。
 # ============================================================
 [recidive]
 enabled   = true
 filter    = recidive
 logpath   = /var/log/fail2ban.log
-banaction = iptables-allports
+action    = iptables-allports[name=recidive, chain=INPUT]
+            iptables-allports[name=recidive-docker, chain=DOCKER-USER, actname=docker]
 maxretry  = 3
 findtime  = 5d
 bantime   = 4w

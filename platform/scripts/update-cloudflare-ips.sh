@@ -48,7 +48,7 @@ else
   mv "$TMP" "$OUT"
   trap - EXIT
   log "Updated ${OUT}"
-  if docker compose -f "${PLATFORM_DIR}/docker-compose.yml" ps --status running --quiet nginx | grep -q .; then
+  if grep -q . < <(docker compose -f "${PLATFORM_DIR}/docker-compose.yml" ps --status running --quiet nginx); then
     docker compose -f "${PLATFORM_DIR}/docker-compose.yml" exec -T nginx nginx -t \
       && docker compose -f "${PLATFORM_DIR}/docker-compose.yml" exec -T nginx nginx -s reload \
       && echo "  nginx reloaded"

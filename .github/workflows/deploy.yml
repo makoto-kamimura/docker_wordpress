@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: "Git ref to deploy (e.g. origin/main, v1.2.3)"
+        description: "Git ref to deploy (e.g. origin/master, v1.2.3)"
         required: true
-        default: "origin/main"
+        default: "origin/master"
       skip_backup:
         description: "Skip pre-deploy DB backup (1 to skip)"
         required: false

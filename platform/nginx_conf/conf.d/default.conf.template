@@ -12,6 +12,55 @@ map $http_upgrade $connection_upgrade {
     ''      close;
 }
 
+# ---- 応答の Server ヘッダーと既定のエラーページに nginx のバージョンを出さない（全サイト。2026-11-26） ----
+# イメージの nginx.conf は server_tokens を設定しておらず、既定の on だった。conf.d は http の中で読み込まれるので、ここに書けば全サイトに効く
+server_tokens off;
+
+# ---- Content-Security-Policy（2026-11-26 に強制へ切り替え） ----
+# 公開ページは強制する。テーマと WordPress がインラインのスクリプトを使うので 'unsafe-inline' は残す（nonce 化は今後）。
+# 管理画面（/wp-admin/）はログインして確かめられていないので、同じ方針を Report-Only で付けるだけにする。
+map $host $csp_policy {
+    default "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'";
+}
+map $request_uri $csp_enforce {
+    default       "$csp_policy; upgrade-insecure-requests";
+    ~^/wp-admin/  "";
+}
+map $request_uri $csp_report_only {
+    default       "";
+    ~^/wp-admin/  $csp_policy;
+}
+
+# ---- どの server_name にも一致しないアクセスを切る（既定サーバー） ----
+# IP 直打ちや Host ヘッダーなしのスキャナが WordPress に届かないようにする。
+# 以前は WordPress が応答し、WAF の出力検査で途中遮断されて 500 がログに出ていた。
+server {
+    listen      8080 default_server;
+    listen [::]:8080 default_server;
+    http2 off;  # 既定サーバーは nginx.conf の http2 on を継ぐため、80 番で h2c を受けないよう止めておく
+    server_name _;
+
+    # nginx コンテナの healthcheck（wget http://127.0.0.1:8080/healthz）用
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    location / {
+        return 444;
+    }
+}
+
+# 443 は、SNI が既知のホスト名でなければ TLS ハンドシェイクで拒否する（証明書を見せない）。
+# SNI は一致していても Host が一致しない・無いリクエストは 444 で切る。
+server {
+    listen      8443 ssl default_server;
+    listen [::]:8443 ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+    return 444;
+}
+
 # ---- HTTP (80 -> 443 リダイレクト + ACME チャレンジのみ受ける) ----
 server {
     listen      8080;
@@ -40,7 +89,7 @@ server {
 server {
     listen      8443 ssl;
     listen [::]:8443 ssl;
-    http2       on;
+    http2 on;
     server_name ${SERVER_NAME};
 
     ssl_certificate     /etc/nginx/certs/live/${SERVER_NAME}/fullchain.pem;
@@ -53,8 +102,7 @@ server {
     ssl_session_timeout 1d;
     ssl_session_cache shared:MozSSL:10m;
     ssl_session_tickets off;
-    ssl_stapling on;
-    ssl_stapling_verify on;
+    # OCSP stapling は使わない（Let's Encrypt が 2025 年に OCSP を終了し、証明書に OCSP URL が無いため）
     resolver 1.1.1.1 8.8.8.8 valid=300s;
     resolver_timeout 5s;
 
@@ -65,7 +113,9 @@ server {
     add_header Referrer-Policy           "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy        "geolocation=(), microphone=(), camera=()" always;
     add_header X-Robots-Tag              "index, follow" always;
-    add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+    # 値は上の map で決める（空のときは送らない）
+    add_header Content-Security-Policy             $csp_enforce always;
+    add_header Content-Security-Policy-Report-Only $csp_report_only always;
 
     # ---- WordPress 既知の攻撃面を遮断 ----
     location = /xmlrpc.php { deny all; access_log off; log_not_found off; return 403; }
@@ -84,6 +134,8 @@ server {
         proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         expires 30d;
+        # location に add_header があると server ブロックの add_header（HSTS など）が受け継がれないため、merge で足し合わせる（nginx 1.29.3 以降）
+        add_header_inherit merge;
         add_header Cache-Control "public, immutable" always;
     }
 

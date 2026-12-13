@@ -31,11 +31,14 @@ platform/nginx_data/conf.d/*.conf
 # Temporary
 /work
 
-# Personal blog content (spec/design/ops notes, not part of the WordPress setup itself)
-/docs/
+# Personal notes (spec/design/ops notes, incidents, audits - not part of the WordPress setup itself).
+# Only the folder layout is tracked: docs/README.md and docs/<kind>/.gitkeep.
+/docs/**
+!/docs/README.md
+!/docs/*/
+!/docs/*/.gitkeep
 /design/
 /platform/docs/
-/history.md
 
 # Local backups / working copies (may contain live secrets - never commit)
 *.bak
@@ -43,16 +46,17 @@ platform/nginx_data/conf.d/*.conf
 app/backup/
 backups/
 
-# Demo apps (personal deployments layered on top of the base WordPress stack,
-# not part of the "set up WordPress" repo itself)
-/app/docker_*/
-/platform/docker-compose.demo.yml
-/platform/scripts/create-blog-posts.php
-/platform/scripts/expo-control-watcher.sh
-/platform/scripts/expo-demo.sh
-/platform/scripts/gen-expo-branding.py
-/platform/scripts/backup-demo-db.sh
-/platform/cron.d/demo-db-backup
+# このサーバー固有の追加（.env の COMPOSE_FILE で重ねる compose ファイルと、それが使うもの）。
+# 個別のファイルは .git/info/exclude に書き、ここには一般的な形だけを置く
+/platform/docker-compose.*.yml
+
+# Server-specific additions layered on top of the base stack
+# (extra backup targets, personal blog auto-post workflows - their env vars live
+#  in the untracked overlay compose; local WAF exclusions: platform/nginx_data/.gitignore)
+/platform/backup-files.targets
+/platform/n8n/workflows/security-weekly-report.json
+/platform/n8n/workflows/ai-trend-weekly-report.json
+/platform/n8n/workflows/tech-blog-auto-post.json
 
 # OS
 .DS_Store
