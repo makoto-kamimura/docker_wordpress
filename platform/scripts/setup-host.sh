@@ -141,7 +141,7 @@ else
   # 実際に待ち受けが立ったことを確認できなければ即ロールバック
   sleep 2
   for p in "${SSH_PORTS[@]}"; do
-    if ! ss -tlnH | grep -qE ":${p}\b"; then
+    if ! grep -qE ":${p}\b" < <(ss -tlnH); then
       log "!!! ポート ${p} が LISTEN していません。ロールバックします"
       rm -f "${SSHD_CONF}" "${SOCKET_OVERRIDE}"
       systemctl daemon-reload

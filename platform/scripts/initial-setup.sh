@@ -115,7 +115,7 @@ for plugin in redis-cache wps-hide-login wordfence wp-mail-smtp; do
 done
 
 log "Enabling Redis object cache..."
-if wp redis status 2>/dev/null | grep -q "Connected"; then
+if grep -q "Connected" < <(wp redis status 2>/dev/null); then
   echo "  -> already connected"
 else
   wp redis enable || warn "'wp redis enable' failed (確認: REDIS_PASSWORD / WP_REDIS_HOST)"
