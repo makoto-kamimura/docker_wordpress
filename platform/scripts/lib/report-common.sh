@@ -87,6 +87,27 @@ read_tail() {
   fi
 }
 
+# ログは logrotate で回る (platform/logrotate.d/)。回した直後は今のファイルに
+# 数時間分しか無いので、足りない分を 1 つ前の世代 (<ファイル>.1) の末尾から補う。
+#   read_log <ファイル> <最大バイト数>
+read_log() {
+  _rl_size=$(wc -c < "$1")
+  if [ "$_rl_size" -lt "$2" ] && [ -r "$1.1" ]; then
+    read_tail "$1.1" $(( $2 - _rl_size ))
+    cat "$1"
+  else
+    read_tail "$1" "$2"
+  fi
+}
+
+# 今のファイルと 1 つ前の世代を合わせた大きさ
+#   log_bytes <ファイル>
+log_bytes() {
+  _lb_size=$(wc -c < "$1")
+  if [ -r "$1.1" ]; then _lb_size=$(( _lb_size + $(wc -c < "$1.1") )); fi
+  echo "$_lb_size"
+}
+
 # ---- awk 用のスニペット ---------------------------------------------
 
 # JSON 文字列のエスケープ。

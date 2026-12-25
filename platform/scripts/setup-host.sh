@@ -4,6 +4,7 @@
 #   - fail2ban のインストールと設定適用
 #   - SSH ポートの変更
 #   - cron ジョブ (バックアップ・証明書リロード・掃除) の配置
+#   - logrotate の設定 (nginx・Apache のログ) の配置
 #
 # 使い方:
 #   cd platform
@@ -22,6 +23,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 FAIL2BAN_SRC="${PLATFORM_DIR}/fail2ban"
 CRON_SRC="${PLATFORM_DIR}/cron.d"
+LOGROTATE_SRC="${PLATFORM_DIR}/logrotate.d"
 SECRETS_FILE="${PLATFORM_DIR}/host-secrets.env"
 
 # ---- 0. ホスト固有設定の読み込みと検証 -------------------------------
@@ -187,5 +189,24 @@ done
 
 # cron.d は inotify で拾われるが、取りこぼした場合に備えて明示的に読み直させる
 systemctl reload cron 2>/dev/null || systemctl restart cron
+
+# ---- 5. logrotate の設定をリポジトリから配置 -------------------------
+# Docker のコンテナログと違い、bind マウントしているログは自動では回らない。
+log "Installing logrotate config from repo..."
+
+for src in "${LOGROTATE_SRC}"/*; do
+  [[ -f "${src}" ]] || continue
+  dst="/etc/logrotate.d/$(basename "${src}")"
+
+  sed "s|__REPO_DIR__|${REPO_DIR}|g" "${src}" > "${dst}"
+  # 所有者が root でない・ほかの人が書ける設定は logrotate が読まない
+  chown root:root "${dst}"
+  chmod 644 "${dst}"
+
+  if grep -q '__REPO_DIR__' "${dst}"; then
+    die "${dst} のプレースホルダ置換に失敗しました"
+  fi
+  log "  installed: ${dst}"
+done
 
 log "setup-host.sh done."

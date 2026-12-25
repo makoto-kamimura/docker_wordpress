@@ -102,11 +102,11 @@ AWK_TS='
 
 # ---- 読む量を決める -------------------------------------------------
 # 末尾 N バイトの先頭行が集計開始時刻より古ければ、その範囲で足りている。
-file_size="$(wc -c < "$LOG_FILE")"
+file_size="$(log_bytes "$LOG_FILE")"
 BYTES="$START_BYTES"
 TRUNCATED=false
 while [ "$BYTES" -lt "$file_size" ]; do
-  first_ts="$(read_tail "$LOG_FILE" "$BYTES" | head -1 | awk "$AWK_TS"'{ print line_ts($0) }')"
+  first_ts="$(read_log "$LOG_FILE" "$BYTES" | head -1 | awk "$AWK_TS"'{ print line_ts($0) }')"
   if [ -n "$first_ts" ] && [ "$first_ts" -lt "$SINCE_CMP" ]; then break; fi
   if [ "$BYTES" -ge "$MAX_BYTES" ]; then
     TRUNCATED=true
@@ -116,6 +116,14 @@ while [ "$BYTES" -lt "$file_size" ]; do
   BYTES=$(( BYTES * 2 ))
   if [ "$BYTES" -gt "$MAX_BYTES" ]; then BYTES="$MAX_BYTES"; fi
 done
+# 1 つ前の世代まで読んでも届かず、さらに古い世代 (.2.gz) があるときも一部だけになる
+if [ "$BYTES" -ge "$file_size" ] && [ -e "${LOG_FILE}.2.gz" ]; then
+  first_ts="$(read_log "$LOG_FILE" "$BYTES" | head -1 | awk "$AWK_TS"'{ print line_ts($0) }')"
+  if [ -n "$first_ts" ] && [ "$first_ts" -gt "$SINCE_CMP" ]; then
+    TRUNCATED=true
+    echo "WARN: 集計期間の先頭は圧縮済みの世代 (.2.gz) にあります (結果は一部のみ)" >&2
+  fi
+fi
 
 TSV="$(mktemp)"
 trap 'rm -f "$TSV" "${TSV}.f" "${TSV}.404"' EXIT INT TERM
@@ -127,7 +135,7 @@ trap 'rm -f "$TSV" "${TSV}.f" "${TSV}.404"' EXIT INT TERM
 # 行は " で分割する。nginx は値の中の " を \x22 に置換して書くため、
 # 引用符の数は常に一定になる:
 #   a[1]=先頭  a[2]=request  a[3]=status/bytes  a[4]=referer  a[6]=UA  a[8]=XFF
-read_tail "$LOG_FILE" "$BYTES" | awk -v since="$SINCE_CMP" "$AWK_TS$AWK_TEXT"'
+read_log "$LOG_FILE" "$BYTES" | awk -v since="$SINCE_CMP" "$AWK_TS$AWK_TEXT"'
   {
     ts = line_ts($0)
     if (ts == "" || ts < since) next

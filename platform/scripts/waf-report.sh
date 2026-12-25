@@ -82,7 +82,7 @@ trap 'rm -f "$TSV"' EXIT INT TERM
 #
 # ModSecurity は 1 リクエストにつき、マッチしたルールごとに "Warning" 行を出し、
 # 遮断した場合はさらに "Access denied" 行を出す。件数はこの両方を分けて数える。
-read_tail "$LOG_FILE" "$MAX_BYTES" | grep -aF 'ModSecurity:' | awk -v since="$SINCE" "$AWK_TEXT"'
+read_log "$LOG_FILE" "$MAX_BYTES" | grep -aF 'ModSecurity:' | awk -v since="$SINCE" "$AWK_TEXT"'
   # [key "value"] 形式の取り出し
   function tagval(line, key,   s) {
     if (match(line, "\\[" key " \"[^\"]*\"")) {
