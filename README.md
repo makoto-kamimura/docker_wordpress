@@ -5,7 +5,7 @@
 [![CI](https://github.com/makoto-kamimura/docker_wordpress/actions/workflows/ci.yml/badge.svg)](https://github.com/makoto-kamimura/docker_wordpress/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Docker Compose v2](https://img.shields.io/badge/docker--compose-v2-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
-[![WordPress 6.7](https://img.shields.io/badge/WordPress-6.7.2-21759B?logo=wordpress&logoColor=white)](https://wordpress.org/)
+[![WordPress 7.1](https://img.shields.io/badge/WordPress-7.1-21759B?logo=wordpress&logoColor=white)](https://wordpress.org/)
 [![MariaDB 10.11 LTS](https://img.shields.io/badge/MariaDB-10.11_LTS-003545?logo=mariadb&logoColor=white)](https://mariadb.org/)
 [![PHP 8.3](https://img.shields.io/badge/PHP-8.3-777BB4?logo=php&logoColor=white)](https://www.php.net/)
 [![Redis 7](https://img.shields.io/badge/Redis-7.4-DC382D?logo=redis&logoColor=white)](https://redis.io/)
@@ -131,9 +131,9 @@ flowchart LR
 | サービス | イメージ | profile | 役割 | 公開ポート |
 |---|---|---|---|---|
 | `db` | `mariadb:10.11.13` | 常駐 | DB | 内部のみ |
-| `wordpress` | `wordpress:7.1.3-php8.3-apache` | 常駐 | WordPress 本体 | 内部のみ |
-| `redis` | `redis:7.4.2-alpine` | 常駐 | オブジェクトキャッシュ | 内部のみ |
-| `nginx` | `owasp/modsecurity-crs:nginx-alpine` | 常駐 | リバースプロキシ + WAF | **80 / 443** |
+| `wordpress` | `wordpress:7.1.5-php8.3-apache` | 常駐 | WordPress 本体 | 内部のみ |
+| `redis` | `redis:7.4.12-alpine` | 常駐 | オブジェクトキャッシュ | 内部のみ |
+| `nginx` | `owasp/modsecurity-crs:3.3-nginx-alpine-lts` | 常駐 | リバースプロキシ + WAF | **80 / 443** |
 | `certbot` | `certbot/certbot:v2.11.0` | 常駐 | Let's Encrypt の更新ループ | - |
 | `phpmyadmin` | `phpmyadmin:5.2.3` | `admin` | DB 管理 | `127.0.0.1:8888` |
 | `webalizer` | `toughiq/webalizer:latest` | `stats` | アクセスログ解析 | 内部のみ |
@@ -232,8 +232,8 @@ n8n の設定は [platform/n8n/README.md](platform/n8n/README.md) を参照。
 | 層 | 採用 | 備考 |
 |---|---|---|
 | コンテナ | Docker Engine 24+ / Docker Compose v2 | profile と overlay で構成を切り替える |
-| リバースプロキシ / WAF | Nginx + ModSecurity v3 + OWASP CRS | `owasp/modsecurity-crs:nginx-alpine` |
-| アプリ | WordPress 6.7 / PHP 8.3 / Apache | イメージのタグは固定し、`:latest` は使わない（webalizer を除く） |
+| リバースプロキシ / WAF | Nginx + ModSecurity v3 + OWASP CRS 3.3 | `owasp/modsecurity-crs:3.3-nginx-alpine-lts` |
+| アプリ | WordPress 7.1 / PHP 8.3 / Apache | イメージのタグは固定し、`:latest` は使わない（webalizer を除く）。WordPress 本体はボリュームに置かれ、導入後は自動更新で進むので、動いている版はイメージより新しいことがある（[10.3節](#103-シークレットの注入)） |
 | DB | MariaDB 10.11 LTS | |
 | キャッシュ | Redis 7.4 | Redis Object Cache プラグインから使う |
 | 証明書 | Let's Encrypt（certbot, webroot 方式） | |
@@ -439,7 +439,7 @@ n8n は `./scripts`・`nginx_logs`・`/var/log/fail2ban.log`・`./nginx_data/cer
 
 ### 10.3 シークレットの注入
 
-- `WORDPRESS_CONFIG_EXTRA` で `DISALLOW_FILE_EDIT` / `FORCE_SSL_ADMIN` / `WP_AUTO_UPDATE_CORE='minor'` を注入する。
+- `WORDPRESS_CONFIG_EXTRA` で `DISALLOW_FILE_EDIT` / `FORCE_SSL_ADMIN` / `WP_AUTO_UPDATE_CORE='minor'` を注入する。本体の自動更新は、既定でマイナーだけになる（WordPress のフィルターで広げられる）。
 - Salt は `.env` から `getenv()` 経由で `wp-config.php` に渡す。ローテーションは `.env` の書き換えとコンテナの再作成で済む。
 - `X-Forwarded-Proto` / `X-Forwarded-For` から `$_SERVER['HTTPS']` と `REMOTE_ADDR` を補正する。
 
@@ -510,7 +510,7 @@ RAM 数 GB の小さな VM でも動くよう、主要サービスに `mem_limit
 
 - Ubuntu 22.04 / 24.04 / 26.04 LTS — Docker Engine 27.x
 - macOS (Apple Silicon) — Docker Desktop 4.x
-- WordPress 6.7.x + PHP 8.3 + MariaDB 10.11 + Redis 7.4 + Nginx（ModSecurity + CRS 4.x）
+- WordPress 7.1 / 7.2 + PHP 8.3 + MariaDB 10.11 + Redis 7.4 + Nginx（ModSecurity + CRS 3.3）
 
 ---
 
