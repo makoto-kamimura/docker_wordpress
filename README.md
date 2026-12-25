@@ -191,8 +191,16 @@ cron（`setup-host.sh` が `/etc/cron.d/` に配置）で毎日取得する。
 |---|---|---|---|
 | 03:00 | `backup-db.sh` | WordPress DB（`mariadb-dump` + gzip） | `app/backup/` |
 | 03:20 | `backup-files.sh` | `wp-content/uploads`（+ `platform/backup-files.targets` に書いた追加対象） | `app/backup/files/` |
+| 03:45 | `backup-offsite.sh`（任意） | 上の 2 つの書庫と、`.env` などの設定ファイル | S3 互換のオブジェクトストレージ（暗号化して送る） |
 
 復元は `gunzip -c <ダンプ> | docker compose exec -T db mariadb ...`、ファイルは `tar -xzf <書庫> -C <戻したい場所>` で行う。
+
+サーバーの外にも置くときは、`.env` の `OFFSITE_*` を設定する（Cloudflare R2 など）。取り出すときは次のとおり。別のサーバーで取り出すときも、`.env` に同じ `OFFSITE_*` があればよい。
+
+```bash
+./scripts/backup-offsite.sh list                                  # 保管先にあるものを一覧する
+./scripts/backup-offsite.sh fetch config/config_<日時>.tar.gz ./restore   # 取り出して復号する
+```
 
 ### 4.6 監視と通知
 
@@ -219,7 +227,7 @@ n8n の設定は [platform/n8n/README.md](platform/n8n/README.md) を参照。
 | 1 | 本番化: MariaDB 移行、ModSecurity + CRS、ネットワーク二段分離、シークレットの `.env` 集約、wp-cli 自動構築 | 完了（2026-05） |
 | 2 | 運用の自動化: deploy.sh と自動ロールバック、CI（ShellCheck・Trivy）、fail2ban とホスト設定、証明書更新後の自動 reload、cron のリポジトリ管理 | 完了（2026-07〜09） |
 | 3 | 運用の見える化: 運用ダイジェスト、WAF 閾値アラート、MCP による照会、uploads のバックアップ | 完了（2026-09） |
-| 4 | 守りと復旧の強化: バックアップの外部保管、CSP の本適用（2026-11 に完了。[D11](#12-決定事項)）、ログのローテーション（2026-12 に完了。[D12](#12-決定事項)） | 一部完了（[未決事項](#13-未決事項)） |
+| 4 | 守りと復旧の強化: バックアップの外部保管（2026-12。[D13](#12-決定事項)）、CSP の本適用（2026-11 に完了。[D11](#12-決定事項)）、ログのローテーション（2026-12 に完了。[D12](#12-決定事項)） | 完了（2026-12） |
 
 ---
 
@@ -293,7 +301,7 @@ docker_wordpress/
 │       ├── initial-setup.sh            # wp-cli で WordPress を冪等に構築
 │       ├── setup-host.sh               # fail2ban・SSH ポート・cron・logrotate の配置
 │       ├── deploy.sh                   # バックアップ → 更新 → ヘルスチェック → 失敗時ロールバック
-│       ├── backup-db.sh / backup-files.sh
+│       ├── backup-db.sh / backup-files.sh / backup-offsite.sh
 │       ├── ops-digest.sh               # 運用ダイジェスト
 │       ├── waf-report.sh / access-summary.sh / fail2ban-status.sh / cert-expiry.sh  # ダイジェストと MCP の実体
 │       ├── reload-nginx-on-cert-renew.sh / update-cloudflare-ips.sh
@@ -331,6 +339,7 @@ docker_wordpress/
 | Redis | `REDIS_PASSWORD` |
 | SMTP | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM_EMAIL` など |
 | リソース | `WP_MEM_LIMIT` / `DB_MEM_LIMIT` / `NGINX_MEM_LIMIT` / `CERTBOT_MEM_LIMIT` / `N8N_MEM_LIMIT` |
+| 外部保管 | `OFFSITE_S3_ENDPOINT` / `OFFSITE_S3_BUCKET` / `OFFSITE_S3_ACCESS_KEY_ID` / `OFFSITE_S3_SECRET_ACCESS_KEY` / `OFFSITE_CRYPT_PASSWORD` など（任意） |
 | n8n と通知 | `N8N_ENCRYPTION_KEY` / `OPS_ALERT_EMAIL_TO` / `WAF_ALERT_THRESHOLD` / `WAF_ALERT_COOLDOWN_HOURS` |
 
 SSH ポートと管理者の接続元 IP は、公開リポジトリに載せないため `platform/host-secrets.env`（git 管理外）に分ける。
@@ -449,6 +458,8 @@ n8n は `./scripts`・`nginx_logs`・`/var/log/fail2ban.log`・`./nginx_data/cer
 - DB は `mariadb-dump` + gzip、ファイルは tar.gz。どちらも書き出した後に中身まで読めるか検証し、壊れた書庫は消して失敗扱いにする。
 - 古い世代は日数で削除する（`BACKUP_KEEP_DAYS` / `FILES_BACKUP_KEEP_DAYS`、ファイルは既定 14 日）。
 - ファイルの追加対象は `platform/backup-files.targets`（git 管理外）に `名前:path:<絶対パス>` か `名前:volume:<短い名前>` で書く。名前付きボリュームの実体は `docker volume inspect` で解決し、`/var/lib/docker/...` は直書きしない。
+- 外部保管（`backup-offsite.sh`）は、rclone の crypt で**手元で暗号化してから** S3 互換のストレージへ送る。送ったあとに手元と照合し、保管先では `OFFSITE_KEEP_DAYS`（既定 30 日）で消す。手元で消えたファイルを保管先から消すことはしない。サーバーごと失っても戻せるよう、`.env` などの設定ファイルも固めて送る。暗号の鍵（`OFFSITE_CRYPT_PASSWORD`）は、サーバーの外にも控える（[D13](#12-決定事項)）。
+- 外部保管が 48 時間成功していないと、運用ダイジェストが警告する。
 - 稼働中のまま固めるため、瞬間的な整合性（電源断と同じ「その時点のファイル群」）までは保証しない。
 
 ### 10.5 運用ダイジェストと n8n / MCP
@@ -534,12 +545,12 @@ RAM 数 GB の小さな VM でも動くよう、主要サービスに `mem_limit
 | D10 | GitHub Actions のサードパーティ action はタグではなく SHA で固定する（タグの書き換えによるサプライチェーン攻撃への対策） |
 | D11 | 公開ページには `Content-Security-Policy` を強制で付ける（2026-11-26。Report-Only から切り替え）。テーマと WordPress がインラインのスクリプトを使うので `'unsafe-inline'` は残し、Google Fonts を許可する。管理画面（`/wp-admin/`）はログインして確かめられないため、同じ方針を Report-Only で付ける。値はテンプレートの `map` で 1 か所に書く。お問い合わせページ（`/contact/`）だけは、テーマが入力の英訳を画面に出すために使う翻訳サービス（`api.mymemory.translated.net`）を `connect-src` に足す（2026-12-25）。あわせて `server_tokens off` で nginx のバージョンを出さない |
 | D12 | nginx と Apache のログは logrotate で毎月回し、約 1 年分を圧縮して残す（攻撃に数か月後に気づくことがあるため）。切り替えは `copytruncate` にする。`nginx -s reopen` の方式は、開き直しに失敗すると fail2ban の見ているファイルに行が書かれなくなり、気づかないまま BAN が止まるため。集計が読めるよう、1 つ前の世代は圧縮しない。世代の名前には、中身の時期が分かるよう月を付ける。大きさで月の途中に回すことはしない（同じ月の名前がぶつかるため。急に増えたときは運用ダイジェストの警告で気づく） |
+| D13 | バックアップは、S3 互換のオブジェクトストレージ（Cloudflare R2 を想定）にも毎日置く。中身には DB と秘密の値が入るので、送る前に手元で暗号化し、鍵は保管先に置かない。`sync` ではなく `copy` にする（手元のファイルが消えたときに、保管先まで消えないように）。設定しなければ動かない |
 
 ## 13. 未決事項
 
 | # | 論点 | 選択肢の例 |
 |---|---|---|
-| Q1 | バックアップの外部保管 | オブジェクトストレージへ定期転送する／別サーバーへ rsync する／同一ホストのみ（現状） |
 | Q4 | webalizer のイメージ | タグを固定できる別イメージに替える／GoAccess などに置き換える／`latest` のまま（現状） |
 | Q5 | プラグインの一括更新 | wp-cli の `plugin update --all` を週次 cron にする／WordPress の自動更新に任せる（現状） |
 

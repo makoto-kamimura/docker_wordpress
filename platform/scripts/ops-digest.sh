@@ -187,6 +187,19 @@ backup_alert "WordPress DB" "$wp_bk"    "$BACKUP_DIR"       1
 backup_alert "追加の DB"    "$extra_bk" "$EXTRA_DB_BACKUP_DIR" 0
 backup_alert "ファイル"     "$files_bk" "$FILES_BACKUP_DIR" 0
 
+# サーバーの外への保管 (backup-offsite.sh)。印のファイルの更新時刻が、最後に成功した時刻。
+# 印が無ければ使っていないので、何も出さない (-1)
+OFFSITE_STATE_FILE="${BACKUP_DIR}/.offsite-last-success"
+offsite_age=-1
+if [ -e "$OFFSITE_STATE_FILE" ]; then
+  offsite_age="$(( ( $(date +%s) - $(stat -c %Y "$OFFSITE_STATE_FILE") ) / 3600 ))"
+  if [ "$offsite_age" -gt 100000 ]; then
+    alert "サーバーの外への保管が、まだ一度も成功していません (/var/log/offsite_backup.log)"
+  elif [ "$offsite_age" -gt "$BACKUP_WARN_HOURS" ]; then
+    alert "サーバーの外への保管が ${offsite_age} 時間前から成功していません (/var/log/offsite_backup.log)"
+  fi
+fi
+
 # ---- ディスク -------------------------------------------------------
 # 集計対象のログが置かれているファイルシステムを見る
 # (ホストでも n8n コンテナでも、実体はホストのディスク)
@@ -288,7 +301,8 @@ if [ "$FORMAT" = json ]; then
   "backup": {
     "wordpress_db": $(backup_json "$BACKUP_DIR" "$wp_bk"),
     "extra_db": $(backup_json "$EXTRA_DB_BACKUP_DIR" "$extra_bk"),
-    "files": $(backup_json "$FILES_BACKUP_DIR" "$files_bk")
+    "files": $(backup_json "$FILES_BACKUP_DIR" "$files_bk"),
+    "offsite": { "age_hours": ${offsite_age} }
   },
   "disk": { "path": "${DISK_PATH}", "filesystem": "${disk_fs}", "used_percent": ${disk_pct}, "avail_gb": ${disk_avail} },
   "logs": { "error_log_mb": ${err_mb}, "access_log_mb": ${acc_mb} },
@@ -390,6 +404,11 @@ if [ "$(col "$extra_bk" 1)" -ge 0 ]; then
   backup_line "追加の DB   " "$extra_bk" "$EXTRA_DB_BACKUP_DIR"
 fi
 backup_line "ファイル    " "$files_bk" "$FILES_BACKUP_DIR"
+if [ "$offsite_age" -gt 100000 ]; then
+  echo "   外部保管     : まだ成功していません"
+elif [ "$offsite_age" -ge 0 ]; then
+  echo "   外部保管     : 最後の成功は ${offsite_age} 時間前"
+fi
 echo
 
 echo "■ ディスク / ログ"
