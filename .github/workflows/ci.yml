@@ -70,6 +70,9 @@ jobs:
             slug: phpmyadmin
           - image: louislam/uptime-kuma:1.23.13
             slug: uptime-kuma
+          # compose には無い。scripts/backup-offsite.sh が使う
+          - image: rclone/rclone:1.74.4
+            slug: rclone
           # compose は docker.n8n.io から取るが、匿名の取得回数の制限で落ちることがあるので、
           # 同じイメージを Docker Hub から取って調べる
           - image: n8nio/n8n:2.41.0

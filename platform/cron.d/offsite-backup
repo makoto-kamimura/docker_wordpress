@@ -1,0 +1,10 @@
+# バックアップをサーバーの外（S3 互換のオブジェクトストレージ）にも置く
+# 毎日 03:45 に、03:00 の DB と 03:20 のファイルの書庫を暗号化して送る。
+# .env の OFFSITE_* が未設定なら何もしない。
+#
+# 実行ログ: /var/log/offsite_backup.log
+# 手動実行: __REPO_DIR__/platform/scripts/backup-offsite.sh
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+45 3 * * * root __REPO_DIR__/platform/scripts/backup-offsite.sh >> /var/log/offsite_backup.log 2>&1
