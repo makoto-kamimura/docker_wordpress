@@ -19,8 +19,13 @@ server_tokens off;
 # ---- Content-Security-Policy（2026-11-26 に強制へ切り替え） ----
 # 公開ページは強制する。テーマと WordPress がインラインのスクリプトを使うので 'unsafe-inline' は残す（nonce 化は今後）。
 # 管理画面（/wp-admin/）はログインして確かめられていないので、同じ方針を Report-Only で付けるだけにする。
+# テーマのお問い合わせページは、入力の英訳を画面に出すために翻訳サービスを呼ぶ。このページだけ connect-src に足す（2026-12-25）。
+map $request_uri $csp_connect_extra {
+    default                "";
+    "~^/contact/?(\?|$)"   " https://api.mymemory.translated.net";
+}
 map $host $csp_policy {
-    default "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'";
+    default "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; connect-src 'self'$csp_connect_extra; media-src 'self' blob:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'";
 }
 map $request_uri $csp_enforce {
     default       "$csp_policy; upgrade-insecure-requests";
