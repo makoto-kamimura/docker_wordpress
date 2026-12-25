@@ -88,12 +88,35 @@ read_tail() {
 }
 
 # ログは logrotate で回る (platform/logrotate.d/)。回した直後は今のファイルに
-# 数時間分しか無いので、足りない分を 1 つ前の世代 (<ファイル>.1) の末尾から補う。
+# 数時間分しか無いので、足りない分を 1 つ前の世代の末尾から補う。
+
+# 1 つ前の世代のパス (無ければ空)
+#   <ファイル>-YYYY-MM-DD のうち、圧縮していない、いちばん新しいもの。
+#   日付の名前にしていない設定のために、<ファイル>.1 も見る。
+#   prev_log <ファイル>
+prev_log() {
+  _pl_found=""
+  for _pl_f in "$1".1 "$1"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]; do
+    if [ -r "$_pl_f" ]; then _pl_found="$_pl_f"; fi
+  done
+  echo "$_pl_found"
+}
+
+# 1 つ前より古い、圧縮済みの世代があるか
+#   has_older_logs <ファイル>
+has_older_logs() {
+  for _ho_f in "$1".2.gz "$1"-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].gz; do
+    if [ -e "$_ho_f" ]; then return 0; fi
+  done
+  return 1
+}
+
 #   read_log <ファイル> <最大バイト数>
 read_log() {
   _rl_size=$(wc -c < "$1")
-  if [ "$_rl_size" -lt "$2" ] && [ -r "$1.1" ]; then
-    read_tail "$1.1" $(( $2 - _rl_size ))
+  _rl_prev="$(prev_log "$1")"
+  if [ "$_rl_size" -lt "$2" ] && [ -n "$_rl_prev" ]; then
+    read_tail "$_rl_prev" $(( $2 - _rl_size ))
     cat "$1"
   else
     read_tail "$1" "$2"
@@ -104,7 +127,8 @@ read_log() {
 #   log_bytes <ファイル>
 log_bytes() {
   _lb_size=$(wc -c < "$1")
-  if [ -r "$1.1" ]; then _lb_size=$(( _lb_size + $(wc -c < "$1.1") )); fi
+  _lb_prev="$(prev_log "$1")"
+  if [ -n "$_lb_prev" ]; then _lb_size=$(( _lb_size + $(wc -c < "$_lb_prev") )); fi
   echo "$_lb_size"
 }
 

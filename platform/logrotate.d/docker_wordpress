@@ -2,8 +2,8 @@
 #   - 300MB を超えたら月の途中でも回す
 #   - copytruncate: 名前を変えて nginx に開き直させる方式は、開き直しに失敗すると
 #     fail2ban の見ているファイルに行が書かれなくなり、気づかないまま BAN が止まる
-#   - dateext は使わない。1 つ前の世代は圧縮しない
-#     （scripts/access-summary.sh と waf-report.sh が <ログ>.1 を読むため）
+#   - 世代の名前は <ログ>-YYYY-MM-DD。0 時すぎに回すので、日付は前の日（その世代の最後の日）
+#   - 1 つ前の世代は圧縮しない（scripts/access-summary.sh と waf-report.sh が読むため）
 #
 # 手動確認: logrotate -d /etc/logrotate.d/docker_wordpress   （ドライラン）
 __REPO_DIR__/platform/log_data/nginx_logs/access.log
@@ -16,6 +16,8 @@ __REPO_DIR__/app/log_data/wordpress_logs/*.log {
     notifempty
     compress
     delaycompress
-    nodateext
+    dateext
+    dateyesterday
+    dateformat -%Y-%m-%d
     copytruncate
 }
