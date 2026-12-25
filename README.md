@@ -505,8 +505,8 @@ RAM 数 GB の小さな VM でも動くよう、主要サービスに `mem_limit
 ### 11.3 ログ
 
 - コンテナのログは json-file ドライバで `max-size=10m / max-file=5` に制限する。
-- nginx と Apache（WordPress）のログは名前付きボリュームに置き、logrotate で毎月回して 12 世代（約 1 年）残す（[platform/logrotate.d/](platform/logrotate.d/)。[D12](#12-決定事項)）。300MB を超えたら月の途中でも回す。nginx のログが 500MB を超えると、回っていないとみて運用ダイジェストが警告する。
-- `access-summary.sh` / `waf-report.sh` は、今のファイルと 1 つ前の世代（`.1`）を続けて読む。
+- nginx と Apache（WordPress）のログは名前付きボリュームに置き、logrotate で毎月回して 12 世代（約 1 年）残す。世代の名前は `access.log-2026-12-31` のように、その世代の最後の日を付ける（[platform/logrotate.d/](platform/logrotate.d/)。[D12](#12-決定事項)）。300MB を超えたら月の途中でも回す。nginx のログが 500MB を超えると、回っていないとみて運用ダイジェストが警告する。
+- `access-summary.sh` / `waf-report.sh` は、今のファイルと 1 つ前の世代を続けて読む。
 
 ### 11.4 動作確認環境
 
@@ -533,7 +533,7 @@ RAM 数 GB の小さな VM でも動くよう、主要サービスに `mem_limit
 | D9 | 設計・運用手順・障害記録は `docs/` に種類ごとのフォルダで置くが、中身は git 管理外とし、フォルダの構成（`docs/README.md` と `.gitkeep`）だけを追跡する |
 | D10 | GitHub Actions のサードパーティ action はタグではなく SHA で固定する（タグの書き換えによるサプライチェーン攻撃への対策） |
 | D11 | 公開ページには `Content-Security-Policy` を強制で付ける（2026-11-26。Report-Only から切り替え）。テーマと WordPress がインラインのスクリプトを使うので `'unsafe-inline'` は残し、Google Fonts を許可する。管理画面（`/wp-admin/`）はログインして確かめられないため、同じ方針を Report-Only で付ける。値はテンプレートの `map` で 1 か所に書く。あわせて `server_tokens off` で nginx のバージョンを出さない |
-| D12 | nginx と Apache のログは logrotate で毎月回し、約 1 年分を圧縮して残す（攻撃に数か月後に気づくことがあるため）。切り替えは `copytruncate` にする。`nginx -s reopen` の方式は、開き直しに失敗すると fail2ban の見ているファイルに行が書かれなくなり、気づかないまま BAN が止まるため。集計が読めるよう、1 つ前の世代は圧縮せず、日付の名前も付けない |
+| D12 | nginx と Apache のログは logrotate で毎月回し、約 1 年分を圧縮して残す（攻撃に数か月後に気づくことがあるため）。切り替えは `copytruncate` にする。`nginx -s reopen` の方式は、開き直しに失敗すると fail2ban の見ているファイルに行が書かれなくなり、気づかないまま BAN が止まるため。集計が読めるよう、1 つ前の世代は圧縮しない。世代の名前には、中身の時期が分かるよう日付を付ける |
 
 ## 13. 未決事項
 

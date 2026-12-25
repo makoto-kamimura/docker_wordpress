@@ -116,12 +116,12 @@ while [ "$BYTES" -lt "$file_size" ]; do
   BYTES=$(( BYTES * 2 ))
   if [ "$BYTES" -gt "$MAX_BYTES" ]; then BYTES="$MAX_BYTES"; fi
 done
-# 1 つ前の世代まで読んでも届かず、さらに古い世代 (.2.gz) があるときも一部だけになる
-if [ "$BYTES" -ge "$file_size" ] && [ -e "${LOG_FILE}.2.gz" ]; then
+# 1 つ前の世代まで読んでも届かず、さらに古い圧縮済みの世代があるときも一部だけになる
+if [ "$BYTES" -ge "$file_size" ] && has_older_logs "$LOG_FILE"; then
   first_ts="$(read_log "$LOG_FILE" "$BYTES" | head -1 | awk "$AWK_TS"'{ print line_ts($0) }')"
   if [ -n "$first_ts" ] && [ "$first_ts" -gt "$SINCE_CMP" ]; then
     TRUNCATED=true
-    echo "WARN: 集計期間の先頭は圧縮済みの世代 (.2.gz) にあります (結果は一部のみ)" >&2
+    echo "WARN: 集計期間の先頭は圧縮済みの世代にあります (結果は一部のみ)" >&2
   fi
 fi
 
