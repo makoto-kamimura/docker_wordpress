@@ -84,7 +84,7 @@ docker_wordpress は、**公開に必要な守りと運用を最初から揃え�
 flowchart LR
   A["clone して<br/>.env を埋める"] --> B["証明書を取って<br/>起動する"]
   B --> C["initial-setup.sh で<br/>WordPress を構築"]
-  C --> D["setup-host.sh で<br/>fail2ban と cron を配置"]
+  C --> D["setup-host.sh で<br/>fail2ban・cron・logrotate を配置"]
   D --> E["以後は deploy.sh と<br/>毎朝のダイジェストで運用"]
 ```
 
@@ -152,7 +152,7 @@ flowchart LR
 1. `.env.example` を `.env` にコピーし、ドメイン・メールアドレス・パスワード・Salt を埋める
 2. `init-dirs.sh` でディレクトリと権限を用意し、Nginx だけ先に起動して証明書を取る
 3. 全サービスを起動し、`initial-setup.sh` で WordPress を構築する
-4. `setup-host.sh` で fail2ban・SSH ポート・cron を配置する
+4. `setup-host.sh` で fail2ban・SSH ポート・cron・logrotate を配置する
 
 コマンドは[クイックスタート](#76-クイックスタート)にまとめる。
 
@@ -219,7 +219,7 @@ n8n の設定は [platform/n8n/README.md](platform/n8n/README.md) を参照。
 | 1 | 本番化: MariaDB 移行、ModSecurity + CRS、ネットワーク二段分離、シークレットの `.env` 集約、wp-cli 自動構築 | 完了（2026-05） |
 | 2 | 運用の自動化: deploy.sh と自動ロールバック、CI（ShellCheck・Trivy）、fail2ban とホスト設定、証明書更新後の自動 reload、cron のリポジトリ管理 | 完了（2026-07〜09） |
 | 3 | 運用の見える化: 運用ダイジェスト、WAF 閾値アラート、MCP による照会、uploads のバックアップ | 完了（2026-09） |
-| 4 | 守りと復旧の強化: バックアップの外部保管、CSP の本適用（2026-11 に完了。[D11](#12-決定事項)）、nginx ログのローテーション | 一部完了（[未決事項](#13-未決事項)） |
+| 4 | 守りと復旧の強化: バックアップの外部保管、CSP の本適用（2026-11 に完了。[D11](#12-決定事項)）、ログのローテーション（2026-12 に完了。[D12](#12-決定事項)） | 一部完了（[未決事項](#13-未決事項)） |
 
 ---
 
@@ -286,11 +286,12 @@ docker_wordpress/
 │   ├── php_conf/uploads.ini            # PHP の上書き設定
 │   ├── fail2ban/                       # jail / filter (setup-host.sh が配置)
 │   ├── cron.d/                         # cron 定義 (setup-host.sh が /etc/cron.d へ配置)
+│   ├── logrotate.d/                    # ログの回転の定義 (setup-host.sh が /etc/logrotate.d へ配置)
 │   ├── n8n/                            # MCP ツール / 通知ワークフローの定義と手順
 │   └── scripts/
 │       ├── init-dirs.sh                # ディレクトリ作成・権限設定
 │       ├── initial-setup.sh            # wp-cli で WordPress を冪等に構築
-│       ├── setup-host.sh               # fail2ban・SSH ポート・cron の配置
+│       ├── setup-host.sh               # fail2ban・SSH ポート・cron・logrotate の配置
 │       ├── deploy.sh                   # バックアップ → 更新 → ヘルスチェック → 失敗時ロールバック
 │       ├── backup-db.sh / backup-files.sh
 │       ├── ops-digest.sh               # 運用ダイジェスト
@@ -463,7 +464,7 @@ n8n は `./scripts`・`nginx_logs`・`/var/log/fail2ban.log`・`./nginx_data/cer
 
 1. DB のバックアップ（`skip_backup` で省略可）
 2. `git fetch` → 指定の ref を checkout
-3. `setup-host.sh`（fail2ban・cron の反映）
+3. `setup-host.sh`（fail2ban・cron・logrotate の反映）
 4. `docker compose pull`（本体のみ）→ `up -d --remove-orphans`
 5. ヘルスチェック → 失敗時は自動ロールバック → 不要イメージの削除
 
@@ -504,7 +505,8 @@ RAM 数 GB の小さな VM でも動くよう、主要サービスに `mem_limit
 ### 11.3 ログ
 
 - コンテナのログは json-file ドライバで `max-size=10m / max-file=5` に制限する。
-- nginx の `access.log` / `error.log` は名前付きボリュームに置く。500MB を超えると運用ダイジェストが警告する。
+- nginx と Apache（WordPress）のログは名前付きボリュームに置き、logrotate で毎月回して 12 世代（約 1 年）残す（[platform/logrotate.d/](platform/logrotate.d/)。[D12](#12-決定事項)）。300MB を超えたら月の途中でも回す。nginx のログが 500MB を超えると、回っていないとみて運用ダイジェストが警告する。
+- `access-summary.sh` / `waf-report.sh` は、今のファイルと 1 つ前の世代（`.1`）を続けて読む。
 
 ### 11.4 動作確認環境
 
@@ -531,13 +533,13 @@ RAM 数 GB の小さな VM でも動くよう、主要サービスに `mem_limit
 | D9 | 設計・運用手順・障害記録は `docs/` に種類ごとのフォルダで置くが、中身は git 管理外とし、フォルダの構成（`docs/README.md` と `.gitkeep`）だけを追跡する |
 | D10 | GitHub Actions のサードパーティ action はタグではなく SHA で固定する（タグの書き換えによるサプライチェーン攻撃への対策） |
 | D11 | 公開ページには `Content-Security-Policy` を強制で付ける（2026-11-26。Report-Only から切り替え）。テーマと WordPress がインラインのスクリプトを使うので `'unsafe-inline'` は残し、Google Fonts を許可する。管理画面（`/wp-admin/`）はログインして確かめられないため、同じ方針を Report-Only で付ける。値はテンプレートの `map` で 1 か所に書く。あわせて `server_tokens off` で nginx のバージョンを出さない |
+| D12 | nginx と Apache のログは logrotate で毎月回し、約 1 年分を圧縮して残す（攻撃に数か月後に気づくことがあるため）。切り替えは `copytruncate` にする。`nginx -s reopen` の方式は、開き直しに失敗すると fail2ban の見ているファイルに行が書かれなくなり、気づかないまま BAN が止まるため。集計が読めるよう、1 つ前の世代は圧縮せず、日付の名前も付けない |
 
 ## 13. 未決事項
 
 | # | 論点 | 選択肢の例 |
 |---|---|---|
 | Q1 | バックアップの外部保管 | オブジェクトストレージへ定期転送する／別サーバーへ rsync する／同一ホストのみ（現状） |
-| Q3 | nginx ログのローテーション | logrotate + `nginx -s reopen` を cron に入れる／ダイジェストの警告で手動対応（現状） |
 | Q4 | webalizer のイメージ | タグを固定できる別イメージに替える／GoAccess などに置き換える／`latest` のまま（現状） |
 | Q5 | プラグインの一括更新 | wp-cli の `plugin update --all` を週次 cron にする／WordPress の自動更新に任せる（現状） |
 

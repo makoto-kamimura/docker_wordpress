@@ -1,0 +1,21 @@
+# nginx と Apache（WordPress）のログを毎月回し、12 世代（約 1 年）残す。
+#   - 300MB を超えたら月の途中でも回す
+#   - copytruncate: 名前を変えて nginx に開き直させる方式は、開き直しに失敗すると
+#     fail2ban の見ているファイルに行が書かれなくなり、気づかないまま BAN が止まる
+#   - dateext は使わない。1 つ前の世代は圧縮しない
+#     （scripts/access-summary.sh と waf-report.sh が <ログ>.1 を読むため）
+#
+# 手動確認: logrotate -d /etc/logrotate.d/docker_wordpress   （ドライラン）
+__REPO_DIR__/platform/log_data/nginx_logs/access.log
+__REPO_DIR__/platform/log_data/nginx_logs/error.log
+__REPO_DIR__/app/log_data/wordpress_logs/*.log {
+    monthly
+    maxsize 300M
+    rotate 12
+    missingok
+    notifempty
+    compress
+    delaycompress
+    nodateext
+    copytruncate
+}

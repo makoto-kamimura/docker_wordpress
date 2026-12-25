@@ -315,8 +315,9 @@ n8n コンテナは JST です。集計開始時刻をローカル時刻で作�
 （16MiB から開始、上限 256MiB）。上限に達しても届かない場合は `scan.truncated` が
 `true` になり、その旨が stderr に出ます。結果が一部であることは JSON から分かります。
 
-なお `access.log` / `error.log` にはローテートの設定がありません。肥大化したら
-ダイジェストが警告します（既定 500MB）。
+`access.log` / `error.log` は logrotate で毎月回ります（`../logrotate.d/`）。集計は今の
+ファイルと 1 つ前の世代（`.1`）まで読み、それより古い分（`.2.gz`）が要る期間を指定すると
+`scan.truncated` が `true` になります（`access_summary` だけ）。
 
 # Git に入れるもの / 入れないもの
 
