@@ -532,7 +532,7 @@ RAM 数 GB の小さな VM でも動くよう、主要サービスに `mem_limit
 | D8 | 運用の集計ロジックはシェルスクリプトに置き、n8n はその呼び出しと通知だけを担う |
 | D9 | 設計・運用手順・障害記録は `docs/` に種類ごとのフォルダで置くが、中身は git 管理外とし、フォルダの構成（`docs/README.md` と `.gitkeep`）だけを追跡する |
 | D10 | GitHub Actions のサードパーティ action はタグではなく SHA で固定する（タグの書き換えによるサプライチェーン攻撃への対策） |
-| D11 | 公開ページには `Content-Security-Policy` を強制で付ける（2026-11-26。Report-Only から切り替え）。テーマと WordPress がインラインのスクリプトを使うので `'unsafe-inline'` は残し、Google Fonts を許可する。管理画面（`/wp-admin/`）はログインして確かめられないため、同じ方針を Report-Only で付ける。値はテンプレートの `map` で 1 か所に書く。あわせて `server_tokens off` で nginx のバージョンを出さない |
+| D11 | 公開ページには `Content-Security-Policy` を強制で付ける（2026-11-26。Report-Only から切り替え）。テーマと WordPress がインラインのスクリプトを使うので `'unsafe-inline'` は残し、Google Fonts を許可する。管理画面（`/wp-admin/`）はログインして確かめられないため、同じ方針を Report-Only で付ける。値はテンプレートの `map` で 1 か所に書く。お問い合わせページ（`/contact/`）だけは、テーマが入力の英訳を画面に出すために使う翻訳サービス（`api.mymemory.translated.net`）を `connect-src` に足す（2026-12-25）。あわせて `server_tokens off` で nginx のバージョンを出さない |
 | D12 | nginx と Apache のログは logrotate で毎月回し、約 1 年分を圧縮して残す（攻撃に数か月後に気づくことがあるため）。切り替えは `copytruncate` にする。`nginx -s reopen` の方式は、開き直しに失敗すると fail2ban の見ているファイルに行が書かれなくなり、気づかないまま BAN が止まるため。集計が読めるよう、1 つ前の世代は圧縮しない。世代の名前には、中身の時期が分かるよう月を付ける。大きさで月の途中に回すことはしない（同じ月の名前がぶつかるため。急に増えたときは運用ダイジェストの警告で気づく） |
 
 ## 13. 未決事項
