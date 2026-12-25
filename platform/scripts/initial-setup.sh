@@ -37,7 +37,9 @@ WP_LOCALE="${WP_LOCALE:-ja}"
 THEME_SLUG="${THEME_SLUG:-}"
 
 if [[ -z "${ADMIN_PASS}" ]]; then
-  ADMIN_PASS="$(LC_ALL=C tr -dc 'A-Za-z0-9_-' </dev/urandom | head -c 24)"
+  # tr に /dev/urandom を直接渡して head で切ると、tr が SIGPIPE で終わり、pipefail でスクリプトごと止まる
+  ADMIN_PASS="$(head -c 1024 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9_-')"
+  ADMIN_PASS="${ADMIN_PASS:0:24}"
   ADMIN_PASS_GENERATED=1
 fi
 

@@ -137,7 +137,7 @@ flowchart LR
 | `certbot` | `certbot/certbot:v2.11.0` | 常駐 | Let's Encrypt の更新ループ | - |
 | `phpmyadmin` | `phpmyadmin:5.2.3` | `admin` | DB 管理 | `127.0.0.1:8888` |
 | `webalizer` | `toughiq/webalizer:latest` | `stats` | アクセスログ解析 | 内部のみ |
-| `wpcli` | `wordpress:cli-2.12.0-php8.3` | `cli` | 自動構築・運用 | 内部のみ |
+| `wpcli` | `wordpress:cli-2.12.0-php8.3` | `cli` | 自動構築・運用 | - |
 | `uptime-kuma` | `louislam/uptime-kuma:1.23.13` | `monitoring` | 外形監視 | `127.0.0.1:3001` |
 | `n8n` | `docker.n8n.io/n8nio/n8n:2.41.0` | `automation` | MCP サーバー・通知の定期実行 | `127.0.0.1:5678` |
 
@@ -330,7 +330,7 @@ docker_wordpress/
 | WordPress | `WP_TABLE_PREFIX`、Salt 8 個（`WP_AUTH_KEY` 〜 `WP_NONCE_SALT`） |
 | Redis | `REDIS_PASSWORD` |
 | SMTP | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM_EMAIL` など |
-| リソース | `WP_MEM_LIMIT` / `DB_MEM_LIMIT` / `NGINX_MEM_LIMIT` / `N8N_MEM_LIMIT` |
+| リソース | `WP_MEM_LIMIT` / `DB_MEM_LIMIT` / `NGINX_MEM_LIMIT` / `CERTBOT_MEM_LIMIT` / `N8N_MEM_LIMIT` |
 | n8n と通知 | `N8N_ENCRYPTION_KEY` / `OPS_ALERT_EMAIL_TO` / `WAF_ALERT_THRESHOLD` / `WAF_ALERT_COOLDOWN_HOURS` |
 
 SSH ポートと管理者の接続元 IP は、公開リポジトリに載せないため `platform/host-secrets.env`（git 管理外）に分ける。
@@ -390,11 +390,11 @@ sudo ./scripts/setup-host.sh
 
 | ネットワーク | internal | 接続するサービス |
 |---|---|---|
-| `frontend_network` | false | `nginx` / `wordpress` / `webalizer` / `uptime-kuma` / `n8n` |
+| `frontend_network` | false | `nginx` / `wordpress` / `webalizer` / `uptime-kuma` / `n8n` / `wpcli` |
 | `backend_network` | **true** | `db` / `redis` / `wordpress` / `phpmyadmin` / `wpcli` |
 
 - `backend_network` は `internal: true` で、DB と Redis には外部からも Nginx からも直接届かない。
-- 両方のネットワークに属するのは `wordpress` だけである。
+- 両方のネットワークに属するのは `wordpress` と `wpcli` だけである。`wpcli` は、プラグインと言語ファイルを wordpress.org から取るために外へ出る。
 - `certbot` はどのサービスとも通信せず、証明書と ACME の webroot を bind マウントで nginx と共有する。
 
 ## 9. ボリュームと bind マウント

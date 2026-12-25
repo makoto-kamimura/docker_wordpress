@@ -1,5 +1,5 @@
-# Docker のビルドキャッシュ / dangling イメージを週次で掃除する
-# 毎週日曜 03:30 に、7 日（168h）より古いビルドキャッシュを削除する。
+# Docker のビルドキャッシュ / dangling イメージを毎日掃除する
+# 毎日 03:30 に、2 日（48h）より古いビルドキャッシュを削除する。
 #
 # ⚠️ ボリュームは対象外。docker volume prune は絶対に自動化しないこと
 #    （DB などの永続データが消えるため）。
@@ -10,4 +10,4 @@
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
 
-30 3 * * 0 root KEEP_HOURS=168 __REPO_DIR__/platform/scripts/docker-cleanup.sh --apply >/dev/null 2>&1
+30 3 * * * root KEEP_HOURS=48 __REPO_DIR__/platform/scripts/docker-cleanup.sh --apply >/dev/null 2>&1
