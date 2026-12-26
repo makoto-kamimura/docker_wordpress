@@ -289,7 +289,7 @@ docker_wordpress/
 │   ├── docker-compose.yml              # 10 サービス + profile
 │   ├── .env.example                    # シークレットのテンプレート (.env は git 管理外)
 │   ├── host-secrets.env.example        # SSH ポート・管理者 IP のテンプレート
-│   ├── nginx_conf/conf.d/              # nginx テンプレート (.template / .public / .local / cloudflare-realip)
+│   ├── nginx_conf/conf.d/              # nginx テンプレート (.template / .local / cloudflare-realip)
 │   ├── nginx_data/                     # 実行時マウント (証明書 / 生成済み conf / WAF 除外ルール)
 │   ├── php_conf/uploads.ini            # PHP の上書き設定
 │   ├── fail2ban/                       # jail / filter (setup-host.sh が配置)
