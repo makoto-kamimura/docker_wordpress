@@ -33,7 +33,7 @@ n8n は「AI からの呼び出しを受けてスクリプトを実行する」�
 |---|---|---|---|
 | `waf_detections` | `hours`（24）, `recent`（10） | ModSecurity の遮断件数、攻撃元 IP・URI・ルール ID の上位、直近のブロック内容 | nginx error.log |
 | `access_summary` | `hours`（24）, `limit`（10） | リクエスト数、ステータス別件数、アクセス元 IP・パス・UA の上位、404 が多いパス、時間帯別件数 | nginx access.log |
-| `fail2ban_status` | `hours`（24）, `limit`（10） | 現在 BAN 中の IP と jail 別件数、期間内の新規 BAN / UNBAN、BAN 回数の多い IP | fail2ban.log |
+| `fail2ban_status` | `hours`（24）, `limit`（10） | 現在 BAN 中の IP と jail 別件数、期間内の検知 / 新規 BAN / UNBAN、BAN 回数の多い IP | fail2ban.log |
 | `cert_expiry` | `warn_days`（30） | ドメインごとの残り日数と失効日時（残りが短い順） | letsencrypt live/\*/cert.pem |
 
 引数は n8n 側の式で整数に丸めたうえで、スクリプト側でも再度検証・上限クランプをしています（シェルへの値の混入と、レスポンスの肥大を防ぐため）。
@@ -67,10 +67,10 @@ n8n は「AI からの呼び出しを受けてスクリプトを実行する」�
 | ディスク | 使用率 85% 以上 | `DISK_WARN_PCT` |
 | WAF | 24 時間の遮断が 1500 件以上 | `WAF_WARN_BLOCKED` |
 | nginx ログ | 500MB 以上（ローテート漏れ） | `LOG_WARN_MB` |
-| fail2ban | WAF が 100 件以上遮断しているのに BAN が 0 件 | （固定） |
+| fail2ban | WAF が 100 件以上遮断しているのに検知（Found）が 0 件 | （固定） |
 | fail2ban | ログが 6 時間以上更新されていない | `F2B_STALE_MIN` |
 
-最後の 2 つは「守りが黙って止まっている」ことを拾うためのものです。
+最後の 2 つは「守りが黙って止まっている」ことを拾うためのものです。BAN の件数で判定しないのは、期限が明けた後やログのローテート直後には、fail2ban が正常でも 0 件になるためです。ログの更新が止まっているときは、下の行の警告だけを出します。
 
 ---
 
@@ -244,7 +244,7 @@ platform/scripts/access-summary.sh --hours 1 | jq '.by_status'
 
 | | ホスト | n8n コンテナ |
 |---|---|---|
-| `fail2ban_status` の BAN 一覧 | `fail2ban-client` の現在値（正確） | ログの再生（ローテートで流れた古い BAN は欠ける）。`banned_source` で判別できる |
+| `fail2ban_status` の BAN 一覧 | `fail2ban-client` の現在値（正確） | ログの再生（ローテートで流れた古い BAN は欠け、ローテート直後は 0 件に見えることがある）。`banned_source` で判別できる |
 | `cert_expiry` の期限読み取り | `openssl` | `node`（`crypto.X509Certificate`）。結果は同じ |
 
 # セキュリティ上の前提
@@ -282,17 +282,26 @@ n8n は `127.0.0.1:5678` にしかバインドしていないため、手元か�
 
 ### fail2ban のログが古いまま（`stale: true` / ダイジェストに警告が出る）
 
-`/var/log/fail2ban.log` は週次でローテートされ、その方式は `create`（元のファイルを
-リネームして新しいファイルを作る）です。n8n にはこのファイルを**ファイル 1 個として**
-マウントしているため、ローテート後もコンテナ内は古い方の実体を掴んだままになり、
-更新の止まったログを読み続けます。エラーは出ません。
-
 `fail2ban-status.sh` はログの最終更新が 6 時間以上前なら `stale: true` を立て、
-ダイジェストにも警告を出します。出たら再起動でマウントし直してください。
+ダイジェストにも警告を出します。まず、fail2ban が止まっていないかを確かめてください。
+
+```bash
+systemctl status fail2ban
+```
+
+動いていれば、原因はローテート後のマウントずれです。`/var/log/fail2ban.log` は週次で
+ローテートされ、パッケージ既定の方式は `create`（元のファイルをリネームして新しい
+ファイルを作る）です。n8n にはこのファイルを**ファイル 1 個として**マウントしているため、
+ローテート後もコンテナ内は古い方の実体を掴んだままになり、更新の止まったログを
+読み続けます。エラーは出ません。再起動でマウントし直してください。
 
 ```bash
 docker compose --profile automation restart n8n
 ```
+
+毎週くり返さないようにするには、`/etc/logrotate.d/fail2ban` を `copytruncate`（ファイルを
+差し替えず、中身だけ空にする）に変えます。`create` の行と `postrotate`〜`endscript` を消して
+`copytruncate` を足してください。このファイルは `setup-host.sh` では配置されません。
 
 ### 集計期間がずれる（ログのタイムゾーン）
 

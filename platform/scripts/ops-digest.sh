@@ -237,18 +237,20 @@ if ok waf; then
   fi
 fi
 
-f2b_banned=0; f2b_new=0; f2b_src=''
+f2b_banned=0; f2b_new=0; f2b_found=0; f2b_src=''
 if ok f2b; then
   f2b_banned="$(get f2b currently_banned)"
   f2b_new="$(get f2b bans_in_window)"
+  f2b_found="$(get f2b found_in_window)"
   f2b_src="$(get f2b banned_source)"
-  # WAF が大量に遮断しているのに BAN が 0 件なら、fail2ban が動いていない疑い
-  if [ "$f2b_banned" -eq 0 ] && [ "$waf_blocked" -ge 100 ]; then
-    alert "WAF は ${waf_blocked} 件遮断しているのに fail2ban の BAN が 0 件です (fail2ban の停止を確認)"
-  fi
-  # ローテート後にコンテナが古いログを掴んだままになっていないか
+  # ログが止まっているなら、fail2ban の停止か、ローテート後にコンテナが古いログを
+  # 掴んだままになっているかのどちらか
   if [ "$(get f2b stale)" = true ]; then
-    alert "fail2ban のログが $(get f2b idle_minutes) 分間更新されていません (docker compose restart n8n でマウントし直す)"
+    alert "fail2ban のログが $(get f2b idle_minutes) 分間更新されていません (systemctl status fail2ban で停止を確認。動いていれば docker compose restart n8n でマウントし直す)"
+  # WAF が大量に遮断しているのに検知が 0 件なら、fail2ban が攻撃を見ていない疑い。
+  # BAN の件数では判定しない (期限が明けた後やログのローテート直後は、正常でも 0 件になる)
+  elif [ "$f2b_found" -eq 0 ] && [ "$waf_blocked" -ge 100 ]; then
+    alert "WAF は ${waf_blocked} 件遮断しているのに fail2ban の検知が 0 件です (fail2ban の停止か、jail の logpath を確認)"
   fi
 fi
 
@@ -350,7 +352,7 @@ echo
 
 echo "■ fail2ban"
 if ok f2b; then
-  echo "   現在 BAN 中 ${f2b_banned} 件 / この期間の新規 BAN ${f2b_new} 件 (取得元: ${f2b_src})"
+  echo "   現在 BAN 中 ${f2b_banned} 件 / この期間の新規 BAN ${f2b_new} 件 / 検知 ${f2b_found} 件 (取得元: ${f2b_src})"
   echo "   jail 別     : $(json_rows currently_banned_by_jail < "${WORK}/f2b.json" | fmt_top jail)"
   echo "   BAN が多い IP: $(json_rows top_banned_ips < "${WORK}/f2b.json" | fmt_top ip)"
 else

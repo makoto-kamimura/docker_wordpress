@@ -1,7 +1,7 @@
 #!/bin/sh
 # =====================================================================
 # fail2ban 状況レポート
-#   現在 BAN 中の IP と、直近の BAN / UNBAN を集計して JSON で返す。
+#   現在 BAN 中の IP と、直近の検知 (Found) / BAN / UNBAN を集計して JSON で返す。
 #
 #   例:
 #     ./fail2ban-status.sh              # 直近 24 時間
@@ -14,6 +14,10 @@
 #                        ローテートで流れた分は追えないため、古い BAN
 #                        (recidive は最大 4 週間) を取りこぼすことがある。
 #   どちらで求めたかは JSON の banned_source に入れる。
+#
+#   fail2ban が動いているかは、BAN の件数ではなく found_in_window で見る。
+#   BAN は期限が明ければ正常でも 0 件になり、ログの再生ではローテート直後にも
+#   0 件になる。検知は攻撃のたびに記録されるので、動いていれば 0 件になりにくい。
 #
 #   出力は stdout に JSON のみ。診断メッセージは stderr に出す。
 # =====================================================================
@@ -68,22 +72,25 @@ SINCE="$(since_stamp "$LOG_TZ" "$HOURS" '%Y-%m-%d %H:%M:%S')"
 GENERATED_AT="$(now_iso)"
 
 # ---- ログが生きているかの確認 ---------------------------------------
-# fail2ban.log は logrotate の create 方式 (週次) でローテートされる。
-# n8n コンテナにはこのファイルを 1 個だけバインドマウントしているため、
-# ローテート後もコンテナ内は「古い方の実体」を掴んだままになり、
-# 更新の止まったログを読み続けてしまう (エラーは出ない)。
 # fail2ban は Found 行を常時書いているので、更新が長時間止まっていれば
-# ローテート後のマウントずれとみなして stale を立てる。
-#   直し方: docker compose restart n8n (再起動でマウントし直される)
+# stale を立てる。考えられる原因は 2 つある。
+#   1. fail2ban が止まっている
+#        確かめ方: systemctl status fail2ban
+#   2. n8n コンテナが、ローテート前の古い実体を掴んだままになっている
+#        パッケージ既定の logrotate は create 方式で、ファイルを差し替える。
+#        コンテナにはファイル 1 個だけをバインドマウントしているため、
+#        差し替え後も古い方を読み続けてしまう (エラーは出ない)。
+#        直し方: docker compose restart n8n (再起動でマウントし直される)
+#        防ぎ方: /etc/logrotate.d/fail2ban を copytruncate にする
 STALE_MIN="${F2B_STALE_MIN:-360}"
 LOG_AGE_MIN=$(( ( $(date +%s) - $(stat -c %Y "$LOG_FILE" 2>/dev/null || echo 0) ) / 60 ))
 STALE=false
 if [ "$LOG_AGE_MIN" -gt "$STALE_MIN" ]; then
   STALE=true
-  echo "WARN: ${LOG_FILE} が ${LOG_AGE_MIN} 分間更新されていません (ローテート後のマウントずれの可能性)" >&2
+  echo "WARN: ${LOG_FILE} が ${LOG_AGE_MIN} 分間更新されていません (fail2ban の停止か、ローテート後のマウントずれの可能性)" >&2
 fi
 
-EVENTS="$(mktemp)"     # 1 行 = BAN/UNBAN イベント: ts jail action ip
+EVENTS="$(mktemp)"     # 1 行 = 検知/BAN/UNBAN イベント: ts jail action ip
 BANNED="$(mktemp)"     # 1 行 = 現在 BAN 中: jail ip since
 trap 'rm -f "$EVENTS" "$BANNED"' EXIT INT TERM
 
@@ -91,6 +98,7 @@ trap 'rm -f "$EVENTS" "$BANNED"' EXIT INT TERM
 # 例:
 #   2026-09-23 06:18:46,598 fail2ban.actions [274]: NOTICE  [nginx-modsecurity] Ban 1.2.3.4
 #   2026-09-23 09:13:43,236 fail2ban.actions [274]: NOTICE  [nginx-modsecurity] Unban 1.2.3.4
+#   2026-09-23 06:18:45,120 fail2ban.filter  [274]: INFO    [nginx-modsecurity] Found 1.2.3.4 - 2026-09-23 06:18:45
 # ローテート済みのログも読めるなら古い順に連結する (現在 BAN 中の再現精度が上がる)。
 {
   for f in "${LOG_FILE}.4.gz" "${LOG_FILE}.3.gz" "${LOG_FILE}.2.gz" "${LOG_FILE}.1.gz"; do
@@ -103,12 +111,13 @@ trap 'rm -f "$EVENTS" "$BANNED"' EXIT INT TERM
 } | awk '
   # [jail] Ban 1.2.3.4 / [jail] Unban ... / [jail] Restore Ban ...
   # 先に出てくる [PID] は "] Ban " が続かないためマッチしない
-  match($0, /\[[^]]+\] (Ban|Unban|Restore Ban) /) {
+  match($0, /\[[^]]+\] (Found|Ban|Unban|Restore Ban) /) {
     seg = substr($0, RSTART, RLENGTH)
     jail = seg; sub(/^\[/, "", jail); sub(/\].*/, "", jail)
     act = seg;  sub(/^\[[^]]+\] /, "", act); sub(/ +$/, "", act)
     if (act == "Restore Ban") act = "Ban"
-    ip = $NF
+    # Found は IP の後ろに日時が続くため、行末ではなく直後の 1 語を取る
+    ip = substr($0, RSTART + RLENGTH); sub(/ .*/, "", ip)
     if (ip !~ /^[0-9a-fA-F.:]+$/) next
     printf "%s %s\t%s\t%s\t%s\n", $1, substr($2, 1, 8), jail, act, ip
   }
@@ -147,6 +156,7 @@ RECENT="$(mktemp)"
 trap 'rm -f "$EVENTS" "$BANNED" "$RECENT"' EXIT INT TERM
 awk -F'\t' -v since="$SINCE" '$1 >= since' "$EVENTS" > "$RECENT"
 
+found_in_window="$(awk -F'\t'  '$3 == "Found" { n++ } END { print n + 0 }' "$RECENT")"
 bans_in_window="$(awk -F'\t'   '$3 == "Ban"   { n++ } END { print n + 0 }' "$RECENT")"
 unbans_in_window="$(awk -F'\t' '$3 == "Unban" { n++ } END { print n + 0 }' "$RECENT")"
 
@@ -181,7 +191,7 @@ recent_bans="$(
 )"
 
 # jail の一覧は fail2ban-client が使えるならその出力を、使えないなら
-# ログに現れた jail を使う (後者は BAN が一度も出ていない jail が載らない)
+# ログに現れた jail を使う (後者は検知も BAN も一度も出ていない jail が載らない)
 jail_list="$(
   # shellcheck disable=SC2086  # jail 名を空白で分割したいので引用しない
   { [ -n "${jails:-}" ] && printf '%s\n' $jails
@@ -201,6 +211,7 @@ cat <<EOF
   "window": { "hours": ${HOURS}, "since": "${SINCE}", "log_tz": "${LOG_TZ}" },
   "summary": {
     "currently_banned": ${currently_banned},
+    "found_in_window": ${found_in_window},
     "bans_in_window": ${bans_in_window},
     "unbans_in_window": ${unbans_in_window},
     "listed": $( [ "$currently_banned" -gt "$BANNED_MAX" ] && echo "$BANNED_MAX" || echo "$currently_banned" )
