@@ -387,9 +387,10 @@ services:
       - ./scripts:/scripts:ro
       - nginx_logs:/logs/nginx:ro
       # fail2ban はホストで動いているのでホスト側のログを直接読む。
-      # ファイル 1 個だけのマウントなので、logrotate (週次・create 方式) の
-      # あとはコンテナ内が古い実体を掴んだままになる。
-      # fail2ban-status.sh が stale を立てて知らせるので、出たら restart する。
+      # ファイル 1 個だけのマウントなので、logrotate がパッケージ既定の create 方式だと、
+      # 週次のローテート後はコンテナ内が古い実体を掴んだままになる (restart で直る)。
+      # /etc/logrotate.d/fail2ban を copytruncate にすると起きない (n8n/README.md)。
+      # ログの更新が止まると fail2ban-status.sh が stale を立てて知らせる。
       - /var/log/fail2ban.log:/logs/fail2ban/fail2ban.log:ro
       # 証明書の有効期限用。privkey*.pem は 0600 で nginx (uid 101) 所有のため、
       # uid 1000 (node) で動く n8n からは読めない。読めるのは cert/chain のみ。
